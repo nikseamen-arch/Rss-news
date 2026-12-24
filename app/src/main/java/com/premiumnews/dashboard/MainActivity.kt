@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
     private var afterRestore: () -> Unit = {}
     private var opmlMessage by mutableStateOf("")
     private var openNewsId by mutableStateOf<String?>(null)
+    private var returnId: String? = null
 
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val exportOpml = registerForActivityResult(ActivityResultContracts.CreateDocument("application/xml")) { uri ->
@@ -209,6 +210,7 @@ class MainActivity : ComponentActivity() {
         repository = NewsRepository(this)
         // Новость из виджета открываем один раз, а не после каждого пересоздания экрана.
         if (savedInstanceState == null) openNewsId = intent?.getStringExtra(WidgetUpdater.EXTRA_ID)
+        returnId = if (savedInstanceState == null) launcherStory(intent) else savedInstanceState.getString(FROM_LAUNCHER)
         lifecycleScope.launch { repository.seedBuiltIns(); if (repository.latest(1).isEmpty()) RefreshScheduler.now(this@MainActivity) }
         RefreshScheduler.periodic(this)
         val prefs = getSharedPreferences("premium_ui", MODE_PRIVATE)
@@ -279,6 +281,13 @@ class MainActivity : ComponentActivity() {
                     onClear = { lifecycleScope.launch { repository.clearCache(); Articles.clear(this@MainActivity, keepSaved = true); WidgetUpdater.updateAll(this@MainActivity) } },
                     openNewsId = openNewsId,
                     onNewsOpened = { openNewsId = null },
+                    onReaderClosed = { id ->
+                        // Новость открыта из лаунчера: «Назад» возвращает на его страницу новостей.
+                        if (id == returnId) {
+                            returnId = null
+                            moveTaskToBack(true)
+                        }
+                    },
                 )
             }
             }
@@ -289,8 +298,19 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         openNewsId = intent.getStringExtra(WidgetUpdater.EXTRA_ID)
+        returnId = launcherStory(intent)
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(FROM_LAUNCHER, returnId)
+    }
+
+    private fun launcherStory(intent: android.content.Intent?) =
+        intent?.takeIf { it.getBooleanExtra(FROM_LAUNCHER, false) }?.getStringExtra(WidgetUpdater.EXTRA_ID)
 }
+
+private const val FROM_LAUNCHER = "from_launcher"
 
 @Composable
 private fun PremiumNewsApp(
@@ -309,6 +329,7 @@ private fun PremiumNewsApp(
     onAskNotify: () -> Unit,
     onClear: () -> Unit,
     openNewsId: String?,
+    onReaderClosed: (String) -> Unit,
     onNewsOpened: () -> Unit,
 ) {
     val news by repository.news.collectAsState(initial = emptyList())
@@ -345,7 +366,7 @@ private fun PremiumNewsApp(
         finally { reader.loading = false }
     }
     val actions = ReaderActions(
-        close = { selectedId = null; selected = null },
+        close = { val closed = selectedId; selectedId = null; selected = null; closed?.let(onReaderClosed) },
         save = { value -> current?.let { scope.launch { repository.save(it.id, value) } } },
         summary = { value -> current?.let { scope.launch { repository.saveSummary(it.id, value) } } },
         settings = onSettings,
