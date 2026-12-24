@@ -1,0 +1,42 @@
+package com.premiumnews.dashboard.worker
+
+import android.content.Context
+import com.premiumnews.dashboard.network.ProxyState
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.premiumnews.dashboard.BuildConfig
+import com.premiumnews.dashboard.data.NewsDatabase
+import kotlinx.coroutines.CancellationException
+import com.premiumnews.dashboard.widget.WidgetUpdater
+
+class AiSummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        if (!RefreshScheduler.allowed(applicationContext)) return Result.retry()
+        return try {
+            val dao = NewsDatabase.get(applicationContext).newsDao()
+            val prefs = applicationContext.getSharedPreferences("premium_ui", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("ai_enabled", false)) return Result.success()
+            val endpoint = prefs.getString("ai_endpoint", "").orEmpty().trim().ifBlank { BuildConfig.AI_PROXY_ENDPOINT }
+            if (!endpoint.startsWith("https://")) return Result.failure()
+            val opt=com.premiumnews.dashboard.data.AppSettings.load(prefs)
+            val token=prefs.getString("token","").orEmpty()
+            if(token.isBlank()) return Result.failure()
+            if(!ProxyState.allowed(prefs)) return Result.success()
+            for(item in dao.latestEnabled(200).filter { it.aiSummary.isBlank() }.take(8)) {
+                try {
+                    if(prefs.getString("ai_endpoint","")!=endpoint || !prefs.getBoolean("ai_enabled",false) || !RefreshScheduler.allowed(applicationContext)) break
+                    val summary = ProxyState.track(prefs,opt){com.premiumnews.dashboard.network.Cloud.call(endpoint,token,"summary",item.link,prefs.getString("ai_language","ru").orEmpty(),prefs.getBoolean("ai_long",false),opt.extraName,opt.extraValue,opt.aiModel,item.title+"\n"+item.description)}
+                    if (!ProxyState.same(opt,com.premiumnews.dashboard.data.AppSettings.load(prefs))) break
+                    if (summary.isNotBlank()) dao.updateSummary(item.id, summary)
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    break
+                }
+            }
+            WidgetUpdater.updateAll(applicationContext)
+            Result.success()
+        } catch (e: CancellationException) { throw e
+        } catch (_: Exception) {
+            Result.retry()
+        }
+    }
+}

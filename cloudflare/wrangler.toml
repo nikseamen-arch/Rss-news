@@ -1,0 +1,6 @@
+name = "premium-news-reader"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+[ai]
+binding = "AI"
