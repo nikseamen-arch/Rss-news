@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 PKG = "com.premiumnews.reader"; OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
 def adb(*a, raw=False):
     r = subprocess.run(["adb", *a], capture_output=True, timeout=120); return r.stdout if raw else r.stdout.decode(errors="replace")
-def shot(name): open(f"{OUT}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True)); print("shot", name)
+def shot(name): open(f"{OUT}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True)); print("SCREEN", name, "::", texts()[:900])
 def nodes():
     for _ in range(4):
         adb("shell", "uiautomator", "dump", "/sdcard/u.xml"); x = adb("shell", "cat", "/sdcard/u.xml")
