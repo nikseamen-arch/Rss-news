@@ -69,7 +69,9 @@ class FeedProvider : ContentProvider() {
         try {
             val item = runBlocking { NewsDatabase.get(app).newsDao().find(id) } ?: throw FileNotFoundException(id)
             val dir = File(app.cacheDir, "feed-share").apply { mkdirs() }
-            val photo = ThumbnailCache(app).read(item.imageUrl, 640)
+            // «Без фото» в приложении действует и на лаунчер: только обложки категорий.
+            val mode = AppSettings.load(app.getSharedPreferences("premium_ui", 0)).imageTraffic
+            val photo = if (mode.allowsImages) ThumbnailCache(app).read(item.imageUrl, 640) else null
             val file = if (photo != null) {
                 File.createTempFile("photo", ".jpg", dir).also { out ->
                     out.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, 85, it) }
