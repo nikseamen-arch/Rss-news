@@ -483,6 +483,10 @@ private fun ColumnScope.HomeScreen(
         while (true) { used = Budget.usage(); kotlinx.coroutines.delay(5000) }
     }
     val textOnly = settings.homeText
+    // Новый режим или категория начинаются с начала ленты.
+    val position = "$textOnly/$filter"
+    var shownPosition by rememberSaveable { mutableStateOf(position) }
+    LaunchedEffect(position) { if (position != shownPosition) { shownPosition = position; list.scrollToItem(0) } }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -868,6 +872,8 @@ private fun SettingsScreen(
                 val kinds=remember(used){Budget.byKind()}
                 FlowRow(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
                     kinds.forEach { (kind,bytes)->Text(kind.label+" "+mb(bytes),color=c.muted,style=PremiumTheme.type.caption) }
+                    val other=used-kinds.values.sum()
+                    if(other>50_000) Text("Прочее "+mb(other),color=c.muted,style=PremiumTheme.type.caption)
                 }
             }}
             if(find.isBlank()) item { Panel(""){
@@ -929,7 +935,7 @@ private fun SettingsScreen(
         }}
         }
         "Внешний вид" -> {
-        item { Panel("Внешний вид"){
+        item { Panel("Тема и шрифт"){
             FlowRow(Modifier.fillMaxWidth().padding(top=4.dp,bottom=14.dp),
                 horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text("Тема",color=c.text,modifier=Modifier.align(Alignment.CenterVertically))
@@ -991,7 +997,7 @@ private fun SettingsScreen(
         }}
         }
         "Виджеты" -> {
-        item { Panel("Виджеты"){
+        item { Panel(""){
             SwitchRow("Фото в виджетах",a.widgetImages){onSettings(a.copy(widgetImages=it))}
             SwitchRow("Время на виджете",a.widgetTime){onSettings(a.copy(widgetTime=it))}
             Choice("Непрозрачность виджета","${a.widgetOpacity}%"){dialog="Непрозрачность виджета"}
@@ -1002,7 +1008,7 @@ private fun SettingsScreen(
         }}
         }
         "Уведомления" -> {
-        item { Panel("Уведомления"){
+        item { Panel(""){
             SwitchRow("Включить уведомления",a.notifyTop||a.notifyBreaking){if(it) onAskNotify();onSettings(a.copy(notifyTop=it,notifyBreaking=false))}
             if(a.notifyTop||a.notifyBreaking){
                 SwitchRow("Все новые публикации",a.notifyTop){onSettings(a.copy(notifyTop=it,notifyBreaking=!it))}
@@ -1013,7 +1019,7 @@ private fun SettingsScreen(
         }}
         }
         "AI-резюме" -> {
-        item { Panel("AI-резюме"){
+        item { Panel(""){
             var status by remember(a){mutableStateOf(0)}
             LaunchedEffect(a){
                 while(true){
@@ -1043,7 +1049,7 @@ private fun SettingsScreen(
         }}
         }
         else -> {
-        item { Panel("Резервная копия"){
+        item { Panel(""){
             Hint("Источники, избранное и настройки одним файлом. Адрес и токен прокси в копию не попадают.")
             Row(Modifier.padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 PremiumButton(text="Сохранить копию",selected=true,onClick=onBackup)

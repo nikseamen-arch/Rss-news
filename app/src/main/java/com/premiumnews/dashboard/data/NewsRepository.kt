@@ -41,7 +41,10 @@ class NewsRepository(context: Context) {
             RssSource("https://www.theguardian.com/world/rss", "The Guardian World", "Мир", builtIn = true),
             RssSource("https://www.aljazeera.com/xml/rss/all.xml", "Al Jazeera", "Ближний Восток", builtIn = true),
             RssSource("https://www.reuters.com/world/rss", "Reuters World", "Мир", builtIn = true)
-        ).forEach { dao.upsertSource(it) }
+        ).let { list ->
+            // Одной транзакцией: иначе фоновое обновление видит только часть источников.
+            db.withTransaction { list.forEach { dao.upsertSource(it) } }
+        }
         prefs.edit().putBoolean("sources_seeded", true).apply()
     }
     /** false: такой адрес уже есть. */

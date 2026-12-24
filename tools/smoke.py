@@ -32,6 +32,7 @@ adb("shell", "input", "swipe", "500", "1700", "500", "1000", "400"); time.sleep(
 adb("shell", "wm", "size", "1968x2184"); time.sleep(6); alive("unfold"); shot("05-unfolded")
 adb("shell", "wm", "size", "reset"); time.sleep(6); alive("fold"); shot("06-folded-back"); print("reader kept:", "MISSING" if "Главная" in texts() else "yes")
 tap("Аа"); shot("07-type"); back(); back(); shot("08-after-back")
+# Экран «Источники» должен показывать результат для каждой ленты.
 for i, name in enumerate(["Категории", "Избранное", "Источники", "Настройки"]): tap(name, last=True); alive(name); shot(f"1{i}-{name}")
 for i, name in enumerate(["Трафик и загрузка", "Внешний вид", "Лента", "Виджеты", "Уведомления", "AI-резюме", "Резервная копия"]):
     tap(name); alive(name); shot(f"2{i}-{name}")
