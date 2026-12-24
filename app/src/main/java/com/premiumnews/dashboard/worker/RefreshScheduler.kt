@@ -38,8 +38,10 @@ object RefreshScheduler {
             .setConstraints(constraints()).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork("rss-refresh", ExistingPeriodicWorkPolicy.UPDATE, request)
     }
-    fun ai(context: Context) {
-        WorkManager.getInstance(context).enqueueUniqueWork("rss-ai", ExistingWorkPolicy.KEEP,
+    /** forNotification: идущее задание не знает о новом уведомлении, поэтому новое встаёт в очередь. */
+    fun ai(context: Context, forNotification: Boolean = false) {
+        val policy = if (forNotification) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+        WorkManager.getInstance(context).enqueueUniqueWork("rss-ai", policy,
             OneTimeWorkRequestBuilder<AiSummaryWorker>().setConstraints(constraints()).build())
     }
 }

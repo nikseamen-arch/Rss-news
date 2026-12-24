@@ -28,13 +28,20 @@ class AiSummaryWorker(context: Context, params: WorkerParameters) : CoroutineWor
             if(!ProxyState.allowed(prefs)) return Result.success()
             val refused=Attempts(applicationContext,"ai_refused",86_400_000L)
             // Резюме нужны только новостям, которые видны в ленте.
-            val queue=dao.latestEnabled(200).forFeed("Все",opt.copy(newestFirst=true)).filter { it.aiSummary.isBlank() && !refused.recent(it.id) }.take(8)
+            // Новость из уведомления идёт первой, пока уведомление не смахнули.
+            val pending=prefs.getString(NewsNotification.PENDING,null)?.takeIf { NewsNotification.visible(applicationContext,it) }?.let { dao.find(it) }
+            val queue=(listOfNotNull(pending)+dao.latestEnabled(200).forFeed("Все",opt.copy(newestFirst=true)))
+                .distinctBy { it.id }.filter { it.aiSummary.isBlank() && !refused.recent(it.id) }.take(8)
             for(item in queue) {
                 try {
                     if(prefs.getString("ai_endpoint","")!=endpoint || !prefs.getBoolean("ai_enabled",false) || !RefreshScheduler.allowed(applicationContext)) break
                     val summary = ProxyState.track(prefs,opt){com.premiumnews.dashboard.network.Cloud.call(endpoint,token,"summary",item.link,prefs.getString("ai_language","ru").orEmpty(),prefs.getBoolean("ai_long",false),opt.extraName,opt.extraValue,opt.aiModel,item.title+"\n"+item.description)}
                     if (!ProxyState.same(opt,com.premiumnews.dashboard.data.AppSettings.load(prefs))) break
-                    if (summary.isNotBlank()) dao.updateSummary(item.id, summary)
+                    if (summary.isNotBlank()) {
+                        dao.updateSummary(item.id, summary)
+                        if (item.id == pending?.id && NewsNotification.visible(applicationContext, item.id))
+                            NewsNotification.show(applicationContext, item.copy(aiSummary = summary), prefs)
+                    }
                 } catch (e: CancellationException) { throw e } catch (e: ArticleRefused) {
                     refused.add(item.id)
                 } catch (e: Exception) {
