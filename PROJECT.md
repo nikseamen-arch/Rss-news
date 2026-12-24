@@ -1,5 +1,7 @@
 # Premium News — паспорт проекта для нового чата
 
+> **Версия 1.7.0, 24 декабря 2026.** Изменения перечислены в CHANGELOG.md. Ниже остаётся описание 1.6.8; при расхождении верны CHANGELOG и код. Сборка идёт на GitHub (.github/workflows/build.yml), подписанный APK лежит в артефакте `apk`. Проверка экранов и виджетов в эмуляторе: .github/workflows/smoke.yml. Чтение вынесено в ui/Reader.kt, резервная копия в data/Backup.kt, время в data/Clock.kt.
+
 Актуальное состояние на 24 декабря 2026 года. Исходники соответствуют последней сохранённой версии 1.6.8 от 22 декабря 2026 года. Приложение при подготовке этого архива не пересобиралось.
 
 ## Назначение
@@ -10,9 +12,9 @@ Android RSS-ридер и четыре виджета для Samsung One UI / AM
 
 | Параметр | Значение |
 |---|---|
-| Версия | 1.6.8 |
-| versionCode | 15 |
-| applicationId | com.premiumnews.dashboard.expanded |
+| Версия | 1.7.0 |
+| versionCode | 16 |
+| applicationId | com.premiumnews.reader |
 | namespace | com.premiumnews.dashboard |
 | minSdk / targetSdk / compileSdk | 35 / 35 / 35 (Android 15+) |
 | Build Tools | 35.0.0 |
