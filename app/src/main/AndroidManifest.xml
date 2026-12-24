@@ -17,6 +17,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Лента для своего лаунчера; подпись вызывающего проверяется в коде. -->
+        <provider android:name=".feed.FeedProvider" android:authorities="com.premiumnews.reader.feed" android:exported="true" />
         <activity android:name=".widget.WidgetConfigActivity" android:exported="false" />
         <receiver android:name=".widget.CompactNewsReceiver" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
