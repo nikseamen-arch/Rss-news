@@ -30,7 +30,8 @@ class ThumbnailCache(context: Context) {
         val updates = revisions.asStateFlow()
     }
     private val dir = File(context.cacheDir, "widget-thumbnails").apply { mkdirs() }
-    private val client = SafeNetwork.enableCache(context.cacheDir)
+    // У фото свой кэш. В общий сетевой кэш их не кладём, чтобы не вытеснять RSS.
+    private val client = SafeNetwork.client
     private fun file(url: String): File = File(dir, MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + ".jpg")
     fun has(url:String)=file(url).isFile
     fun read(url: String, target: Int = 480): Bitmap? = if (url.isBlank()) null else runCatching {
@@ -53,8 +54,9 @@ class ThumbnailCache(context: Context) {
             currentCoroutineContext().ensureActive()
             val path = file(url)
             if (path.isFile) return@forEach
-            val rejected = File(dir, path.name + ".v2.skip")
-            if (mode == ImageTraffic.SAVER && rejected.isFile && System.currentTimeMillis() - rejected.lastModified() in 0L..21_600_000L) return@forEach
+            val rejected = File(dir, path.name + if (mode == ImageTraffic.SAVER) ".v2.skip" else ".n1.skip")
+            val pause = if (mode == ImageTraffic.SAVER) 21_600_000L else 86_400_000L
+            if (rejected.isFile && System.currentTimeMillis() - rejected.lastModified() in 0L..pause) return@forEach
             if(mode==ImageTraffic.SAVER && Budget.photoLeft()<10000L)return@withContext
             val call = client.newCall(mode.request(url) ?: return@withContext)
             val observer = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -68,11 +70,11 @@ class ThumbnailCache(context: Context) {
                 if (AppSettings.load(prefs).imageTraffic != mode) return@withContext
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        if(mode==ImageTraffic.SAVER && response.code in listOf(403,404,410,416)) rejected.writeText("skip")
+                        if(response.code in listOf(401,403,404,410,416)) rejected.writeText("skip")
                         return@use
                     }
                     val bytes = try { mode.readImage(response) } catch (e: java.io.IOException) {
-                        if (mode == ImageTraffic.SAVER && !call.isCanceled()) {
+                        if (!call.isCanceled()) {
                             call.cancel()
                             if(e.message in listOf("Ответ слишком большой","Неполное фото","Не изображение")) rejected.writeText("skip")
                         }
@@ -81,12 +83,13 @@ class ThumbnailCache(context: Context) {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                        if(mode==ImageTraffic.SAVER)rejected.writeText("skip")
+                        rejected.writeText("skip")
                         return@use
                     }
                     var sample = 1
                     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > mode.maxEdge) sample *= 2
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@use
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                    if (bmp == null) { rejected.writeText("skip"); return@use }
                     val tmp = File(dir, path.name + ".tmp")
                     try {
                         val ok = tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, if (mode == ImageTraffic.SAVER) 65 else 86, it) }
@@ -102,7 +105,7 @@ class ThumbnailCache(context: Context) {
     fun clear() { dir.listFiles()?.forEach { it.delete() }; revisions.update { it + 1 } }
     private fun trim() {
         val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.sortedBy { it.lastModified() }.orEmpty()
-        files.filter { it.name.endsWith(".skip") && System.currentTimeMillis() - it.lastModified() > 21_600_000L }.forEach { it.delete() }
+        files.filter { it.name.endsWith(".skip") && System.currentTimeMillis() - it.lastModified() > 86_400_000L }.forEach { it.delete() }
         var total = files.sumOf { it.length() }
         files.forEach { if (total > 40L * 1024 * 1024) { val len = it.length(); if (it.delete()) total -= len } }
     }

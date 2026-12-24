@@ -1,7 +1,6 @@
 package com.premiumnews.dashboard.domain
 
 import com.premiumnews.dashboard.data.RssSource
-import org.kxml2.io.KXmlParser
 import org.xmlpull.v1.XmlPullParser
 
 data class OpmlFeed(val title: String, val url: String, val category: String)
@@ -26,8 +25,9 @@ $body
             throw FeedFailure("Ошибка XML")
         }
         if (raw.length > 2 * 1024 * 1024 || raw.contains("<!DOCTYPE", true)) throw FeedFailure("Небезопасный OPML")
-        val parser = KXmlParser()
+        val parser = Xml.create()
         try {
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             parser.setInput(raw.reader())
         } catch (_: Exception) {
             throw FeedFailure("Ошибка XML")

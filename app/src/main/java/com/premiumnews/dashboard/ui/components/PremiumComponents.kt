@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.asImageBitmap
 import com.premiumnews.dashboard.data.ImageTraffic
@@ -22,11 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.request.CachePolicy
 import androidx.compose.ui.platform.LocalContext
-import com.premiumnews.dashboard.worker.RefreshScheduler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +29,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.painterResource
 import com.premiumnews.dashboard.R
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.premiumnews.dashboard.data.NewsCategories
+import com.premiumnews.dashboard.data.NewsItem
+import com.premiumnews.dashboard.data.clock
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -66,35 +75,48 @@ fun PremiumTopBar(title: String, subtitle: String? = null, onRefresh: (() -> Uni
             }
         }
         if (onRefresh != null) {
-            PremiumButton(text = "Обновить", onClick = onRefresh)
+            IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, "Обновить", tint = colors.text) }
         }
+    }
+}
+
+private val tabs = listOf(
+    "Главная" to R.drawable.nav_home,
+    "Категории" to R.drawable.nav_categories,
+    "Избранное" to R.drawable.nav_bookmark,
+    "Источники" to R.drawable.nav_rss,
+    "Настройки" to R.drawable.nav_settings,
+)
+
+@Composable
+private fun TabItem(name: String, icon: Int, on: Boolean, modifier: Modifier, onSelect: (String) -> Unit) {
+    val colors = PremiumTheme.colors
+    val ink = if (on) colors.accent else colors.muted
+    Column(
+        modifier = modifier.selectable(on, role = Role.Tab, onClick = { onSelect(name) }).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+        Text(name, color = ink, style = PremiumTheme.type.label, maxLines = 1)
     }
 }
 
 @Composable
 fun BottomNavigationBar(selected: String, onSelect: (String) -> Unit) {
-    val colors = PremiumTheme.colors
-    val items = listOf(
-        "Главная" to R.drawable.nav_home,
-        "Категории" to R.drawable.nav_categories,
-        "Избранное" to R.drawable.nav_bookmark,
-        "Источники" to R.drawable.nav_rss,
-        "Настройки" to R.drawable.nav_settings,
-    )
-    NavigationBar(containerColor = colors.surface, tonalElevation = PremiumTheme.space.xs) {
-        items.forEach { (name, icon) ->
-            val on = selected == name
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onSelect(name) }
-                    .padding(vertical = PremiumTheme.space.sm),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(painterResource(icon), contentDescription = name, tint = if (on) colors.accent else colors.muted, modifier = Modifier.size(PremiumTheme.space.xl))
-                Text(name, color = if (on) colors.accent else colors.muted, style = PremiumTheme.type.label, maxLines = 1)
-            }
-        }
+    NavigationBar(containerColor = PremiumTheme.colors.surface, tonalElevation = 0.dp) {
+        tabs.forEach { (name, icon) -> TabItem(name, icon, selected == name, Modifier.weight(1f), onSelect) }
+    }
+}
+
+/** Боковая навигация для раскрытого Fold. */
+@Composable
+fun SideNavigation(selected: String, onSelect: (String) -> Unit) {
+    Column(
+        Modifier.width(88.dp).fillMaxHeight().background(PremiumTheme.colors.surface).padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        tabs.forEach { (name, icon) -> TabItem(name, icon, selected == name, Modifier.fillMaxWidth(), onSelect) }
     }
 }
 
@@ -109,7 +131,7 @@ fun PremiumButton(
     val colors = PremiumTheme.colors
     val background = when {
         !enabled -> colors.divider
-        selected -> colors.accent
+        selected -> colors.fill
         else -> colors.card
     }
     val foreground = when {
@@ -148,138 +170,124 @@ fun PremiumSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled:
     )
 }
 
+/** Строка ленты. У новых новостей точка и яркий заголовок, прочитанные приглушены. */
 @Composable
-fun PremiumNewsCard(
-    category: String,
-    title: String,
-    source: String,
-    time: String,
-    excerpt: String = "",
-    imageUrl: String = "",
-    compact: Boolean = false,
-    unread: Boolean = false,
-    saved: Boolean = false,
-    onClick: () -> Unit,
-    onSave: (() -> Unit)? = null,
-) {
+fun NewsRow(item: NewsItem, photos: Boolean, selected: Boolean = false, large: Boolean = false, onClick: () -> Unit, onSave: () -> Unit) {
     val colors = PremiumTheme.colors
-    if (compact) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(PremiumTheme.radius.md))
-                .background(colors.card)
-                .clickable(onClick = onClick)
-                .padding(PremiumTheme.space.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NewsArtwork(imageUrl, Modifier.padding(end = PremiumTheme.space.md).size(PremiumTheme.space.thumb).clip(RoundedCornerShape(PremiumTheme.radius.sm)))
-            Column(Modifier.weight(1f)) {
-                Text(category.uppercase(), color = colors.accent, style = PremiumTheme.type.label)
-                Text(title, color = colors.text, style = PremiumTheme.type.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text("$source  ·  $time", color = colors.muted, style = PremiumTheme.type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (onSave != null) SaveIcon(saved, onSave)
-        }
-        return
-    }
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(PremiumTheme.radius.lg))
-            .background(colors.card)
+            .clip(RoundedCornerShape(PremiumTheme.radius.md))
+            .background(if (selected) colors.card else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(PremiumTheme.space.lg),
+            .padding(start = if (selected) 8.dp else 0.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (unread) {
-                Spacer(
-                    Modifier
-                        .size(PremiumTheme.space.sm)
-                        .clip(CircleShape)
-                        .background(colors.accent),
+        if (photos) {
+            NewsArtwork(item.imageUrl, item.category, Modifier.size(72.dp, 64.dp).clip(RoundedCornerShape(14.dp)))
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                color = if (item.read && !selected) colors.muted else colors.text,
+                fontSize = if (large) 17.sp else 15.sp,
+                lineHeight = if (large) 22.sp else 20.sp,
+                fontWeight = if (item.read) FontWeight.Normal else FontWeight.Medium,
+                maxLines = if (large) 4 else 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!item.read) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(colors.accentBright))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    (if (large) item.source + "  ·  " else "") + item.category + "  ·  " + clock(item.publishedAt),
+                    color = colors.muted, style = PremiumTheme.type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(PremiumTheme.space.sm))
             }
-            Text(category.uppercase(), color = colors.accent, style = PremiumTheme.type.label, modifier = Modifier.weight(1f))
-            if (onSave != null) SaveIcon(saved, onSave)
         }
-        Spacer(Modifier.height(PremiumTheme.space.sm))
-        Text(title, color = colors.text, style = PremiumTheme.type.headline, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (excerpt.isNotBlank()) {
-            Spacer(Modifier.height(PremiumTheme.space.xs))
-            Text(excerpt, color = colors.muted, style = PremiumTheme.type.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.height(PremiumTheme.space.sm))
-        Text("$source  ·  $time", color = colors.muted, style = PremiumTheme.type.label)
+        SaveIcon(item.saved, onSave)
     }
 }
 
 @Composable
-fun BreakingNewsCard(
-    category: String,
-    title: String,
-    source: String,
-    time: String,
-    imageUrl: String,
-    saved: Boolean,
-    onOpen: () -> Unit,
-    onSave: () -> Unit,
-) {
+fun LeadCard(item: NewsItem, photos: Boolean, urgent: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
     val colors = PremiumTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(PremiumTheme.radius.lg))
             .background(colors.surface)
-            .border(PremiumTheme.space.xs / 4, colors.accent, RoundedCornerShape(PremiumTheme.radius.lg))
             .clickable(onClick = onOpen),
     ) {
-        NewsArtwork(imageUrl, Modifier.fillMaxWidth().height(PremiumTheme.space.hero))
-        Column(Modifier.padding(PremiumTheme.space.lg)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("BREAKING", color = colors.breaking, style = PremiumTheme.type.label, modifier = Modifier.weight(1f))
-                SaveIcon(saved, onSave)
+        if (photos) NewsArtwork(item.imageUrl, item.category, Modifier.fillMaxWidth().height(160.dp))
+        Row(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 14.dp, end = 4.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    (if (urgent) "Срочно" else "Главное") + "  ·  " + item.category,
+                    color = if (urgent) colors.breaking else colors.accentBright, style = PremiumTheme.type.caption, modifier = Modifier.padding(top = 4.dp),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(item.title, color = colors.text, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                Text(item.source + "  ·  " + clock(item.publishedAt), color = colors.muted, style = PremiumTheme.type.caption)
             }
-            Spacer(Modifier.height(PremiumTheme.space.sm))
-            Text(category, color = colors.accentBright, style = PremiumTheme.type.caption)
-            Spacer(Modifier.height(PremiumTheme.space.xs))
-            Text(title, color = colors.text, style = PremiumTheme.type.title, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(PremiumTheme.space.md))
-            Text("$source  ·  $time", color = colors.muted, style = PremiumTheme.type.caption)
+            SaveIcon(item.saved, onSave)
         }
     }
 }
 
+private val coverCache = android.util.LruCache<Int, ImageBitmap>(11)
+
+/** Обложка категории из самого приложения: трафик не тратится. */
 @Composable
-private fun NewsArtwork(url: String, modifier: Modifier) {
+fun categoryCover(category: String): ImageBitmap? {
+    val index = NewsCategories.indexOf(category).let { if (it < 0) 10 else it }
+    val assets = LocalContext.current.assets
+    val image by produceState(coverCache.get(index), index) {
+        value = coverCache.get(index) ?: withContext(Dispatchers.IO) {
+            runCatching { assets.open("categories/$index.webp").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+        }?.also { coverCache.put(index, it) }
+    }
+    return image
+}
+
+@Composable
+fun NewsArtwork(url: String, category: String, modifier: Modifier) {
     val mode = LocalImageTraffic.current
-    if (url.isBlank() || mode == ImageTraffic.OFF) return
     val context = LocalContext.current
-    key(url,mode) {
-        val bitmap by produceState<android.graphics.Bitmap?>(null,url,mode) {
-            value=withContext(Dispatchers.IO){
-                val cache=ThumbnailCache(context)
-                cache.read(url,mode.maxEdge) ?: run {
-                    if(mode==ImageTraffic.SAVER) kotlinx.coroutines.delay(450)
-                    cache.fetch(listOf(url),mode)
-                    cache.read(url,mode.maxEdge)
-                }
+    val cover = categoryCover(category)
+    key(url, mode) {
+        val photo by produceState<ImageBitmap?>(null, url, mode) {
+            if (url.isNotBlank() && mode != ImageTraffic.OFF) value = withContext(Dispatchers.IO) {
+                val cache = ThumbnailCache(context)
+                (cache.read(url, mode.maxEdge) ?: run {
+                    if (mode == ImageTraffic.SAVER) kotlinx.coroutines.delay(450)
+                    cache.fetch(listOf(url), mode)
+                    cache.read(url, mode.maxEdge)
+                })?.asImageBitmap()
             }
         }
-        bitmap?.let { Image(it.asImageBitmap(),contentDescription=null,modifier=modifier,contentScale=ContentScale.Crop) }
+        Box(modifier.background(PremiumTheme.colors.card)) {
+            (photo ?: cover)?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
     }
 }
 
 @Composable
 private fun SaveIcon(saved: Boolean, onSave: () -> Unit) {
     val colors = PremiumTheme.colors
-    Icon(
-        painter = painterResource(if (saved) R.drawable.nav_bookmark else R.drawable.nav_bookmark_border),
-        contentDescription = "Избранное",
-        tint = if (saved) colors.accent else colors.muted,
-        modifier = Modifier.size(PremiumTheme.space.xl).clickable(onClick = onSave),
-    )
+    IconButton(onClick = onSave) {
+        Icon(
+            painter = painterResource(if (saved) R.drawable.nav_bookmark else R.drawable.nav_bookmark_border),
+            contentDescription = if (saved) "Убрать из избранного" else "В избранное",
+            tint = if (saved) colors.accent else colors.muted,
+            modifier = Modifier.size(PremiumTheme.space.xl),
+        )
+    }
 }
 
 @Composable
@@ -351,23 +359,6 @@ fun SourceCard(
                 if (onDelete != null) PremiumButton(text = "Удалить", onClick = onDelete)
             }
         }
-    }
-}
-
-@Composable
-fun CategoryCard(title: String, count: Int, selected: Boolean, onClick: () -> Unit) {
-    val colors = PremiumTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(PremiumTheme.radius.md))
-            .background(if (selected) colors.accent else colors.card)
-            .clickable(onClick = onClick)
-            .padding(PremiumTheme.space.lg),
-        verticalArrangement = Arrangement.spacedBy(PremiumTheme.space.xs),
-    ) {
-        Text(title, color = if (selected) colors.onAccent else colors.text, style = PremiumTheme.type.headline)
-        Text(count.toString(), color = if (selected) colors.onAccent else colors.muted, style = PremiumTheme.type.caption)
     }
 }
 

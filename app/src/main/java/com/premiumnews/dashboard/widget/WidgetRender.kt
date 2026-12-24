@@ -15,7 +15,7 @@ import android.net.NetworkCapabilities
 import android.util.SizeF
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.text.format.DateUtils
+import com.premiumnews.dashboard.data.clock
 import android.view.View
 import android.widget.RemoteViews
 import com.premiumnews.dashboard.MainActivity
@@ -25,10 +25,10 @@ import com.premiumnews.dashboard.data.NewsItem
 
 
 enum class WidgetKind(val layout: Int, val label: String) {
-    Compact(R.layout.widget_compact, "COMPACT"),
-    Premium(R.layout.widget_premium, "PREMIUM"),
-    Feed(R.layout.widget_feed, "NEWS FEED"),
-    Dashboard(R.layout.widget_dashboard, "DASHBOARD"),
+    Compact(R.layout.widget_compact, "Главное"),
+    Premium(R.layout.widget_premium, "Новости"),
+    Feed(R.layout.widget_feed, "Лента"),
+    Dashboard(R.layout.widget_dashboard, "Главное"),
 }
 
 object WidgetUpdater {
@@ -43,6 +43,7 @@ object WidgetUpdater {
             PremiumNewsReceiver::class.java,
             FeedNewsReceiver::class.java,
             DashboardNewsReceiver::class.java,
+            TrafficReceiver::class.java,
         ).forEach { type ->
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, type))
@@ -72,13 +73,15 @@ object WidgetUpdater {
             val widgetPrefs = context.getSharedPreferences("widget_instances", Context.MODE_PRIVATE)
             val category = widgetPrefs.getString("category_$id", "Все").orEmpty()
             val source = widgetPrefs.getString("source_$id", "").orEmpty()
-            val stories = all.forFeed(category, settings).filter { source.isBlank() || it.sourceUrl == source }
+            val stories = all.forFeed(category, settings.copy(newestFirst = true)).filter { source.isBlank() || it.sourceUrl == source }
             fun chrome() = RemoteViews(context.packageName, kind.layout).also { views ->
-                val label = if (source.isBlank()) kind.label else (all.firstOrNull { it.sourceUrl == source }?.source ?: "RSS")
+                val label = (if (source.isBlank()) kind.label else (all.firstOrNull { it.sourceUrl == source }?.source ?: "RSS")) + if (category != "Все") " · $category" else ""
                 paintChrome(views, palette, label, online, lastRefresh, showTime)
                 views.setInt(R.id.widget_root, "setBackgroundResource", background(context, theme, settings.widgetOpacity))
                 views.setOnClickPendingIntent(R.id.widget_refresh, refreshIntent(context, receiver, id))
                 views.setOnClickPendingIntent(R.id.widget_brand, settingsIntent(context, id))
+                // Нажимается весь виджет, даже если новостей ещё нет.
+                views.setOnClickPendingIntent(R.id.widget_root, if (kind == WidgetKind.Feed) openApp(context) else stories.firstOrNull()?.let { openIntent(context, it.id) } ?: openApp(context))
             }
             val font = settings.font.coerceIn(14, 18)
             if (kind == WidgetKind.Feed) {
@@ -127,7 +130,7 @@ object WidgetUpdater {
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, font.toFloat())
             manager.updateAppWidget(id, views)
             if(showImages && settings.imageTraffic==com.premiumnews.dashboard.data.ImageTraffic.SAVER &&
-                height >= (when(kind){ WidgetKind.Dashboard->360; WidgetKind.Compact->175; else->160 })){
+                height >= (when(kind){ WidgetKind.Dashboard->0; WidgetKind.Compact->175; else->160 })){
                 stories.firstOrNull()?.let { story->
                     if(story.imageUrl.startsWith("https://") && !ThumbnailCache(context).has(story.imageUrl))
                         com.premiumnews.dashboard.network.PhotoWorker.enqueue(context,settings.imageTraffic,listOf(story))
@@ -205,6 +208,8 @@ object WidgetUpdater {
             row.setTextColor(R.id.feed_title, palette.text)
             row.setTextViewText(R.id.feed_meta, item?.let { meta(it, showTime) } ?: "Обновите ленту в приложении")
             row.setTextColor(R.id.feed_meta, palette.muted)
+            row.setViewVisibility(R.id.feed_dot, if (item != null && !item.read) View.VISIBLE else View.INVISIBLE)
+            row.setTextColor(R.id.feed_dot, palette.accent)
             if (item != null) {
                 row.setOnClickPendingIntent(R.id.feed_row, openIntent(context, item.id))
                 if (cache != null) {
@@ -228,19 +233,29 @@ object WidgetUpdater {
             views.setTextViewText(R.id.widget_summary, "Показаны только новости из локальной базы")
             views.setTextColor(R.id.widget_summary, palette.muted)
             views.setViewVisibility(R.id.widget_hero, View.GONE)
+            views.setViewVisibility(R.id.widget_shade, View.GONE)
+            views.setTextViewText(R.id.widget_meta, "")
             views.setViewVisibility(R.id.widget_line2, View.GONE)
             views.setViewVisibility(R.id.widget_line3, View.GONE)
             return
         }
+        val bitmap = if (showImages) ThumbnailCache(context).read(story.imageUrl, 640) else null
+        // Поверх фото текст всегда светлый, в том числе в светлой теме.
+        val ink = if (bitmap != null) 0xFFFFFFFF.toInt() else palette.text
+        val soft = if (bitmap != null) 0xFFDCE3EE.toInt() else palette.muted
+        if (bitmap != null) {
+            views.setTextColor(R.id.widget_brand, ink)
+            views.setTextColor(R.id.widget_status, soft)
+        }
         views.setTextViewText(R.id.widget_title, story.title)
-        views.setTextColor(R.id.widget_title, palette.text)
+        views.setTextColor(R.id.widget_title, ink)
         views.setTextViewText(R.id.widget_meta, meta(story, showTime))
-        views.setTextColor(R.id.widget_meta, palette.muted)
+        views.setTextColor(R.id.widget_meta, soft)
         val summary = story.aiSummary.ifBlank { story.description }.take(220)
         views.setTextViewText(R.id.widget_summary, if (story.aiSummary.isBlank()) summary else "Резюме: $summary")
-        views.setTextColor(R.id.widget_summary, palette.muted)
+        views.setTextColor(R.id.widget_summary, soft)
         views.setOnClickPendingIntent(R.id.widget_title, openIntent(context, story.id))
-        val bitmap = if (showImages && height >= 360) ThumbnailCache(context).read(story.imageUrl, 480) else null
+        views.setViewVisibility(R.id.widget_shade, if (bitmap == null) View.GONE else View.VISIBLE)
         if (bitmap == null) views.setViewVisibility(R.id.widget_hero, View.GONE)
         else {
             views.setViewVisibility(R.id.widget_hero, View.VISIBLE)
@@ -248,11 +263,11 @@ object WidgetUpdater {
         }
         listOf(R.id.widget_line2, R.id.widget_line3).forEachIndexed { index, id ->
             val next = stories.getOrNull(index + 1)
-            if (next == null || height < 300) views.setViewVisibility(id, View.GONE)
+            if (next == null || height < 340) views.setViewVisibility(id, View.GONE)
             else {
                 views.setViewVisibility(id, View.VISIBLE)
                 views.setTextViewText(id, next.title)
-                views.setTextColor(id, palette.text)
+                views.setTextColor(id, ink)
                 views.setOnClickPendingIntent(id, openIntent(context, next.id))
             }
         }
@@ -267,7 +282,7 @@ object WidgetUpdater {
         views.setTextColor(R.id.widget_refresh, palette.accent)
         val status = when {
             !online -> "Нет сети · показан кэш"
-            latest != null && showTime -> "Обновлено ${DateUtils.getRelativeTimeSpanString(latest)}"
+            latest != null && showTime -> "Обновлено ${clock(latest)}"
             else -> if (showTime) "Ожидание обновления" else ""
         }
         views.setTextViewText(R.id.widget_status, status)
@@ -275,8 +290,35 @@ object WidgetUpdater {
     }
 
     private fun meta(item: NewsItem, showTime: Boolean): String {
-        val time = if (showTime) " · ${DateUtils.getRelativeTimeSpanString(item.publishedAt)}" else ""
+        val time = if (showTime) " · ${clock(item.publishedAt)}" else ""
         return item.source + time
+    }
+
+    internal fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(context, 0,
+        Intent(context, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).setIdentifier("open-app"),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    /** Счётчик трафика: только местные данные, сеть не используется. */
+    fun renderTraffic(context: Context, ids: IntArray) {
+        com.premiumnews.dashboard.network.Budget.init(context)
+        val prefs = context.getSharedPreferences("premium_ui", Context.MODE_PRIVATE)
+        val settings = AppSettings.load(prefs)
+        val theme = prefs.getString("theme", "amoled").orEmpty()
+        val palette = palette(theme, settings.widgetOpacity)
+        val used = com.premiumnews.dashboard.network.Budget.usage()
+        val views = RemoteViews(context.packageName, R.layout.widget_traffic)
+        views.setInt(R.id.widget_root, "setBackgroundResource", background(context, theme, settings.widgetOpacity))
+        views.setOnClickPendingIntent(R.id.widget_root, openApp(context))
+        views.setTextColor(R.id.traffic_label, palette.accent)
+        views.setTextViewText(R.id.traffic_used, String.format(java.util.Locale("ru"), "%.1f МБ", used / 1_000_000.0))
+        views.setTextColor(R.id.traffic_used, palette.text)
+        views.setTextViewText(R.id.traffic_limit, if (settings.localOnly) "Офлайн-режим" else if (settings.limitOn) "из ${settings.dailyMb} МБ" else "без лимита")
+        views.setTextColor(R.id.traffic_limit, palette.muted)
+        views.setViewVisibility(R.id.traffic_bar, if (settings.limitOn) View.VISIBLE else View.INVISIBLE)
+        views.setProgressBar(R.id.traffic_bar, 1000, (used / (settings.dailyMb * 1000L)).coerceIn(0L, 1000L).toInt(), false)
+        views.setTextViewText(R.id.traffic_time, "На " + clock(System.currentTimeMillis()))
+        views.setTextColor(R.id.traffic_time, palette.muted)
+        AppWidgetManager.getInstance(context).updateAppWidget(ids, views)
     }
 
     private fun openIntent(context: Context, id: String): PendingIntent {

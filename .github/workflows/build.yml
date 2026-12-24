@@ -44,6 +44,12 @@ jobs:
           name: apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: ignore
+      - name: Инструмент подписи
+        run: mkdir -p signer && cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" signer/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signer
+          path: signer/apksigner.jar
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

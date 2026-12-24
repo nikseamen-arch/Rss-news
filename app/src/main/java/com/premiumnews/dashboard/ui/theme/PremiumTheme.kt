@@ -45,6 +45,8 @@ data class PremiumColors(
     val breaking: Color,
     val onAccent: Color,
     val light: Boolean,
+    /** Заливка кнопок: белый текст на ней читается (контраст от 4,5). */
+    val fill: Color = Color(0xFF1668D9),
 )
 
 object PremiumSpace {
@@ -119,6 +121,7 @@ private val NeonColors = AmoledColors.copy(
     background = Color(0xFF07040D),
     surface = Color(0xFF140A1E),
     card = Color(0xFF231032),
+    fill = Color(0xFF8E2FE0),
     accent = Color(0xFFB14BFF),
     accentBright = Color(0xFF36D9FF),
 )

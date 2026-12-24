@@ -16,8 +16,11 @@ object Articles {
     private val lock = Mutex()
     private val memory by lazy { android.util.LruCache<String,String>(40) }
     private fun dir(c: Context) = File(c.filesDir,"articles")
-    fun extract(html: String, title: String): String {
-        val doc = Jsoup.parse(html)
+    fun extract(html: String, title: String): String = extract(Jsoup.parse(html), title)
+    /** Кодировка: заголовок ответа, затем meta страницы, иначе UTF-8. */
+    fun extract(bytes: ByteArray, charset: String?, url: String, title: String): String =
+        extract(Jsoup.parse(bytes.inputStream(), charset, url), title)
+    private fun extract(doc: org.jsoup.nodes.Document, title: String): String {
         doc.select("script,style,nav,aside,footer,header,form,figure,noscript,.related,.comments,.share,.advertisement,.social,.recommendations").remove()
         val selectors = listOf("[itemprop=articleBody],.article-body,.article__body,.article__text,.post-content,.entry-content,.tm-article-body,.article-text,.article-content", "article", "main, [role=main]", "body")
         for (selector in selectors) {
@@ -41,16 +44,37 @@ object Articles {
         val m = c.getSystemService(ConnectivityManager::class.java) ?: return false
         return m.getNetworkCapabilities(m.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true
     }
-    suspend fun clear(c:Context) = withContext(Dispatchers.IO) {
-        lock.withLock { memory.evictAll(); dir(c).deleteRecursively(); Unit }
+    private suspend fun pinned(c:Context):Set<String> =
+        NewsDatabase.get(c).newsDao().savedIds().flatMap { listOf(it, "$it-medium") }.toSet()
+    suspend fun clear(c:Context, keepSaved:Boolean=false) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            memory.evictAll()
+            if(keepSaved) { val keep=pinned(c); dir(c).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() } }
+            else dir(c).deleteRecursively()
+            Unit
+        }
     }
-    data class ResultText(val text:String, val status:String)
+    private fun download(item:NewsItem):String {
+        val req=SafeNetwork.request(item.link).header("Accept","text/html").tag(TrafficKind::class.java,TrafficKind.ARTICLE).build()
+        val call=SafeNetwork.client.newCall(req)
+        call.timeout().timeout(90,TimeUnit.SECONDS)
+        return call.execute().use { r ->
+            require(r.isSuccessful) { "HTTP ${r.code}" }
+            val bytes=SafeNetwork.boundedBytes(r, 3*1024*1024)
+            extract(bytes,r.body?.contentType()?.charset()?.name(),item.link,item.title)
+        }
+    }
+    data class ResultText(val text:String, val status:String, val noNetwork:Boolean=false)
     suspend fun read(c:Context,item:NewsItem,manual:Boolean=false,background:Boolean=false):ResultText = withContext(Dispatchers.IO) {
         lock.withLock {
             val opt=settings(c)
             val mode=if(manual) 2 else opt.depth
             fun fallback(message:String)=ResultText(display(item.description,mode),message)
-            if(mode==0) return@withLock fallback("Текст из RSS")
+            if(mode==0) {
+                // Уже загруженный вручную текст показываем сразу, без сети.
+                val full=memory.get(item.id) ?: runCatching { File(dir(c),item.id).takeIf { opt.offline && it.isFile }?.readText() }.getOrNull()
+                return@withLock if(full!=null) ResultText(full,"Текст статьи") else fallback("Текст из RSS")
+            }
             val gateway=Cloud.gateway(opt.aiEndpoint)
             val key=item.id + if(mode==1 && opt.aiEndpoint.isNotBlank()) "-medium" else ""
             val file=File(dir(c),key)
@@ -62,24 +86,15 @@ object Articles {
             if(opt.localOnly || Budget.left()==0L) return@withLock fallback("Офлайн или лимит исчерпан")
             if(!RefreshScheduler.allowed(c) || (mode==2 && opt.fullWifi && !wifi(c))) return@withLock fallback("Загрузка ожидает Wi-Fi")
             if(gateway && !manual) return@withLock fallback("Gateway · доступен текст RSS")
-            val prefs=c.getSharedPreferences("article_retry",0)
-            if(background && System.currentTimeMillis()-prefs.getLong(item.id,0)<21600000L) return@withLock fallback("Текст из RSS")
+            val attempts=Attempts(c,"article_retry",21600000L)
+            if(background && attempts.recent(item.id)) return@withLock fallback("Текст из RSS")
             try {
                 val text=if(!gateway && opt.aiEndpoint.isNotBlank()) {
                     val cfg=c.getSharedPreferences("premium_ui",0)
-                    if(!ProxyState.allowed(cfg) || !ProxyState.same(opt,settings(c))) return@withLock fallback("Текст из RSS")
-                    ProxyState.track(cfg,opt){Cloud.call(opt.aiEndpoint,opt.token,if(mode==1) "medium" else "full",item.link,header=opt.extraName,value=opt.extraValue)}
-                } else {
-                val req=SafeNetwork.request(item.link).header("Accept","text/html").build()
-                val call=SafeNetwork.client.newCall(req)
-                call.timeout().timeout(12,TimeUnit.SECONDS)
-                call.execute().use { r ->
-                    require(r.isSuccessful)
-                    val charset=r.body?.contentType()?.charset() ?: Charsets.UTF_8
-                    val bytes=SafeNetwork.boundedBytes(r, 3*1024*1024)
-                    extract(String(bytes,charset),item.title)
-                }
-                }
+                    if(!ProxyState.same(opt,settings(c)) || (!ProxyState.allowed(cfg) && !manual)) return@withLock fallback("Текст из RSS")
+                    if(!ProxyState.allowed(cfg)) download(item) else try { ProxyState.track(cfg,opt){Cloud.call(opt.aiEndpoint,opt.token,if(mode==1) "medium" else "full",item.link,header=opt.extraName,value=opt.extraValue)} }
+                    catch(e:Exception) { if(manual && !noConnection(e)) download(item) else throw e }
+                } else download(item)
                 ensureActive()
                 val best=if(text.length>item.description.length) text else item.description
                 if(text.isBlank()) throw java.io.IOException()
@@ -89,12 +104,15 @@ object Articles {
                     val tmp=File(dir(c),"pending")
                     tmp.writeText(best)
                     tmp.renameTo(file)
-                    dir(c).listFiles()?.sortedByDescending { it.lastModified() }?.drop(opt.keepNews)?.forEach { it.delete() }
+                    val keep=pinned(c)
+                    dir(c).listFiles()?.filter { it.name !in keep }?.sortedByDescending { it.lastModified() }?.drop(opt.keepNews)?.forEach { it.delete() }
                 }
                 result(best)
             } catch(e:CancellationException){throw e}
             catch(e:Exception){
-                if(background) prefs.edit().putLong(item.id,System.currentTimeMillis()).apply()
+                if(background && e is java.io.InterruptedIOException) attempts.add(item.id)
+                if(noConnection(e)) return@withLock ResultText(display(item.description,mode),"Нет связи · текст из RSS",true)
+                if(background) attempts.add(item.id)
                 fallback("Доступен только текст RSS")
             }
         }
@@ -114,11 +132,15 @@ class ArticleWorker(c:Context, params:WorkerParameters): CoroutineWorker(c,param
         val opt=Articles.settings(c)
         val items=NewsDatabase.get(c).newsDao().latestEnabled(if(opt.offline) opt.keepNews else 40).forFeed("Все",opt)
         val start=android.os.SystemClock.elapsedRealtime()
+        var outages=0
         for(item in items) {
             currentCoroutineContext().ensureActive()
             if(Cloud.gateway(Articles.settings(c).aiEndpoint) || Articles.settings(c).depth==0 || Budget.left()==0L) break
             if(android.os.SystemClock.elapsedRealtime()-start>420000) return Result.retry()
-            if(Articles.read(c,item,background=true).status=="Загрузка ожидает Wi-Fi") return Result.retry()
+            val result=Articles.read(c,item,background=true)
+            if(result.status=="Загрузка ожидает Wi-Fi") return Result.retry()
+            outages=if(result.noNetwork) outages+1 else 0
+            if(outages==3) return Result.retry()
         }
         return Result.success()
     }

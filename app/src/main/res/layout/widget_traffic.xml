@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_samsung_100" android:gravity="center_vertical" android:orientation="vertical" android:padding="14dp">
+    <TextView android:id="@+id/traffic_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="Трафик сегодня" android:textColor="#4C9BFF" android:textSize="12sp" />
+    <TextView android:id="@+id/traffic_used" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:text="0,0 МБ" android:textColor="#F5F7FC" android:textSize="24sp" android:textStyle="bold" />
+    <TextView android:id="@+id/traffic_limit" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:text="из 100 МБ" android:textColor="#9AA5B7" android:textSize="13sp" />
+    <ProgressBar android:id="@+id/traffic_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="8dp" android:max="1000" android:progressDrawable="@drawable/widget_progress" />
+    <TextView android:id="@+id/traffic_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="" android:textColor="#9AA5B7" android:textSize="11sp" />
+</LinearLayout>

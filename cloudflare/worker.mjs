@@ -56,9 +56,10 @@ export default {
     u=new URL(data.url)
   }catch{return reply("Invalid",400)}
   const hosts=new Set((env.HOSTS||domains).split(",").map(x=>x.trim().toLowerCase()))
-  if(!valid(u,hosts))return reply("Domain",403)
+  if(!valid(u,hosts))return reply("Domain",422)
+  let text
+  try{text=await article(u,hosts)}catch{return reply("Unavailable",422)}
   try {
-    const text=await article(u,hosts)
     if(data.kind==="medium")return reply(text.slice(0,5000))
     if(data.kind==="full")return reply(text)
     if(!env.AI)return reply("AI missing",503)

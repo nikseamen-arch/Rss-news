@@ -8,7 +8,7 @@ async function send(kind,t=token,url="https://habr.com/news"){
 ;(async()=>{
  assert.equal((await send("ping","bad"))[0],401)
  assert.equal((await send("ping"))[0],200)
- assert.equal((await send("full",token,"https://other.invalid"))[0],403)
+ assert.equal((await send("full",token,"https://other.invalid"))[0],422)
  assert.equal((await send("medium"))[1].length,5000)
  let text=(await send("full"))[1];assert(text.includes('Финальный')&&!text.includes('Реклама'))
  assert.equal((await send("summary"))[1],"OK")

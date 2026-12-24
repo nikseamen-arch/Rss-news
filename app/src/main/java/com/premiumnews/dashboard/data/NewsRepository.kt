@@ -44,12 +44,14 @@ class NewsRepository(context: Context) {
         ).forEach { dao.upsertSource(it) }
         prefs.edit().putBoolean("sources_seeded", true).apply()
     }
-    suspend fun addSource(url: String, title: String, category: String) {
+    /** false: такой адрес уже есть. */
+    suspend fun addSource(url: String, title: String, category: String): Boolean {
         val clean = url.trim()
         if (!clean.startsWith("https://")) throw FeedFailure("Неверный URL")
         val existing = dao.findSource(clean)
-        if (existing != null) return
+        if (existing != null) return false
         dao.upsertSource(RssSource(clean, title.trim(), category.trim().ifBlank { "Общее" }, sortOrder = dao.sourceCount()))
+        return true
     }
     suspend fun check(url: String, title: String, category: String): Int {
         return withContext(Dispatchers.IO) { parser.fetch(RssSource(url.trim(), title.ifBlank { "Проверка" }, category.ifBlank { "Общее" })).size }
@@ -96,12 +98,33 @@ class NewsRepository(context: Context) {
         prefs.edit().putLong("last_attempt_at", System.currentTimeMillis()).apply()
         val needImage = mutableListOf<Pair<String, String>>()
         dao.enabledSources().forEach { source ->
+            load(source, needImage)?.let { successes++; total += it }
+        }
+        if (successes > 0) prefs.edit().putLong("last_refresh_at", System.currentTimeMillis()).apply()
+        else if (dao.enabledSources().isNotEmpty()) throw FeedFailure("Все источники недоступны")
+        if (AppSettings.load(prefs).lookUpCovers && AppSettings.load(prefs).aiEndpoint.isBlank()) fillPreviews(needImage)
+        dao.prune(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
+        dao.trimTo(keepNews.coerceIn(20, 500))
+        val settings = AppSettings.load(prefs)
+        if (settings.prepareImages && settings.imageTraffic == ImageTraffic.NORMAL)
+            com.premiumnews.dashboard.network.PhotoWorker.enqueue(appContext, settings.imageTraffic)
+        total
+    }
+
+    /** Загружает одну ленту сразу после добавления, не трогая остальные. */
+    suspend fun refreshOne(url: String): Int? = refreshLock.withLock {
+        if (!com.premiumnews.dashboard.worker.RefreshScheduler.allowed(appContext)) return@withLock null
+        dao.findSource(url.trim())?.let { load(it, mutableListOf()) }
+    }
+
+    /** Число записей ленты или null при ошибке. */
+    private suspend fun load(source: RssSource, needImage: MutableList<Pair<String, String>>): Int? {
             val now = System.currentTimeMillis()
             try {
                 val items = withContext(Dispatchers.IO) { parser.fetch(source, AppSettings.load(prefs).imageTraffic, AppSettings.load(prefs).depth) }
                 db.withTransaction { items.forEach { incoming ->
                     val old = dao.find(incoming.id)
-                    val published = incoming.publishedAt.takeIf { it > 0 } ?: old?.publishedAt ?: now
+                    val published = publishedOr(incoming.publishedAt, old?.publishedAt, now)
                     val image = incoming.imageUrl.ifBlank { old?.imageUrl.orEmpty() }
                     dao.upsertOne(
                         if (old == null) incoming.copy(imageUrl = image, publishedAt = published) else incoming.copy(
@@ -117,42 +140,48 @@ class NewsRepository(context: Context) {
                 }
                 }
                 dao.markFetch(source.url, now, "ok", "")
-                successes++
-                total += items.size
+                return items.size
             } catch (error: CancellationException) { throw error
             } catch (error: FeedFailure) {
                 dao.markFetch(source.url, now, "error", error.message ?: "Ошибка")
             } catch (_: Exception) {
                 dao.markFetch(source.url, now, "error", "Сервер недоступен")
             }
-        }
-        if (successes > 0) prefs.edit().putLong("last_refresh_at", System.currentTimeMillis()).apply()
-        else if (dao.enabledSources().isNotEmpty()) throw FeedFailure("Все источники недоступны")
-        if (AppSettings.load(prefs).lookUpCovers && AppSettings.load(prefs).aiEndpoint.isBlank()) fillPreviews(needImage)
-        dao.prune(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
-        dao.trimTo(keepNews.coerceIn(20, 500))
-        val settings = AppSettings.load(prefs)
-        if (settings.prepareImages) {
-            if(settings.imageTraffic==ImageTraffic.NORMAL) com.premiumnews.dashboard.network.PhotoWorker.enqueue(appContext,settings.imageTraffic)
-
-        }
-        total
+            return null
     }
 
     private suspend fun fillPreviews(missing: List<Pair<String, String>>) {
-        val picks = missing.take(4)
+        // Страницу каждой статьи проверяем один раз, даже если обложки там нет.
+        val checked = com.premiumnews.dashboard.network.Attempts(appContext, "cover_checked", 14L * 24 * 60 * 60 * 1000)
+        val picks = missing.filterNot { checked.recent(it.first) }.take(4)
         if (picks.isEmpty()) return
-        withTimeoutOrNull(12_000) {
+        withTimeoutOrNull(60_000) {
             coroutineScope {
                 picks.map { (id, link) ->
                     async(Dispatchers.IO) {
                         if (!AppSettings.load(prefs).lookUpCovers) return@async
-                        val url = parser.previewImage(link).orEmpty()
+                        val url = try { parser.previewImage(link).orEmpty() } catch (_: java.io.IOException) { return@async }
+                        checked.add(id)
                         if (url.isNotBlank()) dao.setImage(id, url)
                     }
                 }.awaitAll()
             }
         }
+    }
+
+    suspend fun backup(): String = Backup.export(prefs, dao.allSources(), dao.keptNews())
+    suspend fun restore(raw: String): Backup.Content {
+        val data = Backup.parse(raw)
+        db.withTransaction {
+            data.sources.forEach { dao.upsertSource(it) }
+            data.news.forEach { incoming ->
+                val old = dao.find(incoming.id)
+                dao.upsertOne(incoming.copy(saved = incoming.saved || old?.saved == true, summarySaved = incoming.summarySaved || old?.summarySaved == true))
+            }
+        }
+        Backup.applySettings(prefs, data.settings)
+        prefs.edit().putBoolean("sources_seeded", true).apply()
+        return data
     }
 
     suspend fun clearCache() { dao.clearCache(); withContext(Dispatchers.IO) { thumbs.clear() } }
@@ -163,3 +192,7 @@ class NewsRepository(context: Context) {
     suspend fun markRead(id: String) = dao.markRead(id)
     suspend fun unreadCount() = dao.unreadCount()
 }
+
+/** Дата ленты; если её нет или она из будущего, берётся прежняя либо текущая. */
+internal fun publishedOr(incoming: Long, old: Long?, now: Long): Long =
+    if (incoming in 1L..(now + 600_000L)) minOf(incoming, now) else old?.coerceAtMost(now) ?: now

@@ -18,6 +18,9 @@ interface NewsDao {
     @Query("UPDATE news SET read = 1 WHERE id = :id") suspend fun markRead(id: String)
     @Query("SELECT * FROM news WHERE aiSummary = '' ORDER BY publishedAt DESC LIMIT :limit") suspend fun withoutSummary(limit: Int = 8): List<NewsItem>
     @Query("UPDATE news SET aiSummary = :summary WHERE id = :id") suspend fun updateSummary(id: String, summary: String)
+    @Query("SELECT id FROM news WHERE saved = 1") suspend fun savedIds(): List<String>
+    @Query("SELECT * FROM news WHERE saved = 1 OR summarySaved = 1") suspend fun keptNews(): List<NewsItem>
+    @Query("SELECT * FROM rss_sources ORDER BY sortOrder ASC, builtIn DESC, title") suspend fun allSources(): List<RssSource>
     @Query("UPDATE news SET saved = :saved WHERE id = :id") suspend fun setSaved(id: String, saved: Boolean)
     @Query("UPDATE news SET summarySaved = :saved WHERE id = :id") suspend fun setSummarySaved(id: String, saved: Boolean)
     @Query("SELECT COUNT(*) FROM news WHERE read = 0") suspend fun unreadCount(): Int

@@ -1,6 +1,7 @@
 <resources>
     <string name="widget_compact_desc">Компактная главная новость</string>
     <string name="widget_premium_desc">Главная новость и две следующие</string>
-    <string name="widget_feed_desc">NEWS FEED · число новостей зависит от размера виджета</string>
+    <string name="widget_feed_desc">Лента · число новостей зависит от размера виджета</string>
     <string name="widget_dashboard_desc">Дашборд с фото и резюме</string>
+    <string name="widget_traffic_desc">Трафик приложения за сегодня</string>
 </resources>

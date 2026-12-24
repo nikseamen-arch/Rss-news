@@ -1,11 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@drawable/widget_bg_samsung_100"
-    android:padding="10dp">
+    android:background="@drawable/widget_bg_samsung_100">
+
+    <ImageView
+        android:id="@+id/widget_hero"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_bg_samsung_100"
+        android:clipToOutline="true"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widget_shade"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_shade"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -26,7 +48,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:paddingStart="6dp"
-            android:text="DASHBOARD"
+            android:text="Главное"
             android:textSize="11sp" />
 
         <TextView
@@ -38,13 +60,10 @@
             android:textSize="16sp" />
     </LinearLayout>
 
-    <ImageView
-        android:id="@+id/widget_hero"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="120dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/widget_thumb_bg" android:clipToOutline="true" android:scaleType="centerCrop"
-        android:visibility="gone" />
+        android:layout_height="0dp"
+        android:layout_weight="1" />
 
     <TextView
         android:id="@+id/widget_title"
@@ -53,7 +72,7 @@
         android:layout_marginTop="8dp"
         android:ellipsize="end"
         android:maxLines="2"
-        android:textSize="16sp"
+        android:textSize="18sp"
         android:textStyle="bold" />
 
     <TextView
@@ -96,4 +115,5 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:textSize="10sp" />
-</LinearLayout>
+    </LinearLayout>
+</FrameLayout>

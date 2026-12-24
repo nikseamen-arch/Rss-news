@@ -23,11 +23,13 @@ import android.app.PendingIntent
 import android.content.Intent
 import com.premiumnews.dashboard.MainActivity
 import kotlinx.coroutines.withContext
-import java.net.URL
 
 class NewsRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!RefreshScheduler.allowed(applicationContext)) return Result.retry()
+        if (!RefreshScheduler.allowed(applicationContext)) {
+            WidgetUpdater.updateAll(applicationContext)
+            return Result.success()
+        }
         val repository = NewsRepository(applicationContext)
         val prefs = applicationContext.getSharedPreferences("premium_ui", Context.MODE_PRIVATE)
         try {
@@ -53,7 +55,7 @@ class NewsRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
     private suspend fun notifyLatest(repository: NewsRepository, prefs: android.content.SharedPreferences) {
         val settings = AppSettings.load(prefs)
         val keys=settings.keywords.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        val candidates = repository.latest(200).forFeed("Все", settings).filter { n -> keys.isEmpty() || keys.any { n.title.contains(it,true) } }
+        val candidates = repository.latest(200).forFeed("Все", settings.copy(newestFirst = true)).filter { n -> keys.isEmpty() || keys.any { n.title.contains(it,true) } }
         val breaking = candidates.firstOrNull { keys.isNotEmpty() || it.title.contains("срочно", true) || it.title.contains("breaking", true) }
         val item = (if (settings.notifyBreaking) breaking else null) ?: (if (settings.notifyTop) candidates.firstOrNull() else null) ?: return
         if (prefs.getString("last_notified_id", null) == item.id) return

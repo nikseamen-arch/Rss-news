@@ -1,7 +1,11 @@
 package com.premiumnews.dashboard.worker
 
 import android.content.Context
+import com.premiumnews.dashboard.network.ArticleRefused
+import com.premiumnews.dashboard.network.Attempts
 import com.premiumnews.dashboard.network.ProxyState
+import com.premiumnews.dashboard.network.noConnection
+import com.premiumnews.dashboard.data.forFeed
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.premiumnews.dashboard.BuildConfig
@@ -11,7 +15,7 @@ import com.premiumnews.dashboard.widget.WidgetUpdater
 
 class AiSummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!RefreshScheduler.allowed(applicationContext)) return Result.retry()
+        if (!RefreshScheduler.allowed(applicationContext)) return Result.success()
         return try {
             val dao = NewsDatabase.get(applicationContext).newsDao()
             val prefs = applicationContext.getSharedPreferences("premium_ui", Context.MODE_PRIVATE)
@@ -22,13 +26,19 @@ class AiSummaryWorker(context: Context, params: WorkerParameters) : CoroutineWor
             val token=prefs.getString("token","").orEmpty()
             if(token.isBlank()) return Result.failure()
             if(!ProxyState.allowed(prefs)) return Result.success()
-            for(item in dao.latestEnabled(200).filter { it.aiSummary.isBlank() }.take(8)) {
+            val refused=Attempts(applicationContext,"ai_refused",86_400_000L)
+            // Резюме нужны только новостям, которые видны в ленте.
+            val queue=dao.latestEnabled(200).forFeed("Все",opt.copy(newestFirst=true)).filter { it.aiSummary.isBlank() && !refused.recent(it.id) }.take(8)
+            for(item in queue) {
                 try {
                     if(prefs.getString("ai_endpoint","")!=endpoint || !prefs.getBoolean("ai_enabled",false) || !RefreshScheduler.allowed(applicationContext)) break
                     val summary = ProxyState.track(prefs,opt){com.premiumnews.dashboard.network.Cloud.call(endpoint,token,"summary",item.link,prefs.getString("ai_language","ru").orEmpty(),prefs.getBoolean("ai_long",false),opt.extraName,opt.extraValue,opt.aiModel,item.title+"\n"+item.description)}
                     if (!ProxyState.same(opt,com.premiumnews.dashboard.data.AppSettings.load(prefs))) break
                     if (summary.isNotBlank()) dao.updateSummary(item.id, summary)
-                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                } catch (e: CancellationException) { throw e } catch (e: ArticleRefused) {
+                    refused.add(item.id)
+                } catch (e: Exception) {
+                    if (noConnection(e)) return Result.retry()
                     break
                 }
             }

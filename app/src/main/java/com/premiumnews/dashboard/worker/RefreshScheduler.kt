@@ -16,24 +16,30 @@ object RefreshScheduler {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
         return cm.activeNetwork?.let { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } == true
     }
-    private fun constraints(context: Context): Constraints {
-        val settings = AppSettings.load(context.getSharedPreferences("premium_ui", Context.MODE_PRIVATE))
+    private fun constraints(): Constraints {
         return Constraints.Builder()
-            .setRequiredNetworkType(if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            // Wi-Fi проверяет allowed(): судовая сеть может быть помечена как лимитная.
+            .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
     }
     fun now(context: Context) {
-        val request = OneTimeWorkRequestBuilder<NewsRefreshWorker>().setConstraints(constraints(context)).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("rss-now", ExistingWorkPolicy.KEEP, request)
+        val request = OneTimeWorkRequestBuilder<NewsRefreshWorker>().setConstraints(constraints()).build()
+        val manager = WorkManager.getInstance(context)
+        val existing = manager.getWorkInfosForUniqueWork("rss-now")
+        // Идущее обновление не прерываем, а ожидающее повтора заменяем новым.
+        existing.addListener({
+            val running = runCatching { existing.get().any { it.state == WorkInfo.State.RUNNING } }.getOrDefault(false)
+            manager.enqueueUniqueWork("rss-now", if (running) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
+        }, java.util.concurrent.Executor { it.run() })
     }
     fun periodic(context: Context) {
         val settings = AppSettings.load(context.getSharedPreferences("premium_ui", Context.MODE_PRIVATE))
         val request = PeriodicWorkRequestBuilder<NewsRefreshWorker>(settings.refreshMinutes.toLong(), TimeUnit.MINUTES)
-            .setConstraints(constraints(context)).build()
+            .setConstraints(constraints()).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork("rss-refresh", ExistingPeriodicWorkPolicy.UPDATE, request)
     }
     fun ai(context: Context) {
         WorkManager.getInstance(context).enqueueUniqueWork("rss-ai", ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<AiSummaryWorker>().setConstraints(constraints(context)).build())
+            OneTimeWorkRequestBuilder<AiSummaryWorker>().setConstraints(constraints()).build())
     }
 }

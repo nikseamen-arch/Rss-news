@@ -58,6 +58,24 @@ object Budget : Interceptor {
         if(add>0)p.edit().putString("photoDay",day).putLong("photoUsed",used+add).apply()
         return used+add
     }
+    private val kinds=LongArray(TrafficKind.entries.size)
+    private var kindDay=""
+    @Synchronized fun byKind(kind:TrafficKind?=null,add:Long=0,flush:Boolean=false):Map<TrafficKind,Long> {
+        val p=app?.getSharedPreferences("meter",0)?:return emptyMap()
+        val day=LocalDate.now().toString()
+        if(kindDay!=day){
+            val same=p.getString("kindDay","")==day
+            TrafficKind.entries.forEach{kinds[it.ordinal]=if(same)p.getLong("kind_"+it.name,0) else 0L}
+            kindDay=day
+        }
+        if(kind!=null) kinds[kind.ordinal]+=add
+        if(flush){
+            val e=p.edit().putString("kindDay",day)
+            TrafficKind.entries.forEach{e.putLong("kind_"+it.name,kinds[it.ordinal])}
+            e.apply()
+        }
+        return TrafficKind.entries.associateWith{kinds[it.ordinal]}
+    }
     fun photoLimit():Long {
         val p=app?.getSharedPreferences("premium_ui",0)
         return saverLimit(p?.getInt("dailyMb",100)?:100,p?.getBoolean("limitOn",true)?:true)
@@ -66,6 +84,7 @@ object Budget : Interceptor {
     override fun intercept(chain:Interceptor.Chain):Response {
         val r=chain.request()
         val saver=r.tag(com.premiumnews.dashboard.data.ImageTraffic::class.java)==com.premiumnews.dashboard.data.ImageTraffic.SAVER
+        val kind=r.tag(TrafficKind::class.java)
         val cost=(r.body?.contentLength()?:0).coerceAtLeast(0)+r.headers.byteCount()+r.url.toString().length+512
         synchronized(this) {
             if(left()<=cost) throw IOException("Лимит или офлайн")
@@ -74,6 +93,7 @@ object Budget : Interceptor {
                 photoUsed(cost)
             }
             usage(cost,true)
+            byKind(kind,cost)
         }
         val response=chain.proceed(r)
         val body=response.body?:return response
@@ -82,10 +102,10 @@ object Budget : Interceptor {
                 val n=minOf(byteCount,left(),if(saver) minOf(8192L,photoLeft()) else 8192L)
                 if(n<=0) throw IOException("Лимит исчерпан")
                 val actual=super.read(sink,n)
-                if(actual>0) {usage(actual);if(saver)photoUsed(actual)}
+                if(actual>0) {usage(actual);byKind(kind,actual);if(saver)photoUsed(actual)}
                 return actual
             }
-            override fun close(){try{super.close()}finally{usage(flush=true)}}
+            override fun close(){try{super.close()}finally{usage(flush=true);byKind(flush=true)}}
         }.buffer()
         return response.newBuilder().body(object:ResponseBody(){
             override fun contentType()=body.contentType()

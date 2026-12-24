@@ -22,6 +22,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.MediaType.Companion.toMediaType
 
 class DashboardLogicTest {
+    init { com.premiumnews.dashboard.domain.Xml.create = { org.kxml2.io.KXmlParser() } }
     @Test fun saverPhotoBudget(){
         assertEquals(10000000L,com.premiumnews.dashboard.network.saverLimit(100,true))
         assertEquals(2000000L,com.premiumnews.dashboard.network.saverLimit(20,true))
@@ -79,7 +80,7 @@ class DashboardLogicTest {
     @Test fun readerModeRoundTrip(){
         val prefs=MemoryPrefs()
         val old=AppSettings.load(prefs)
-        assertFalse(old.fullReader)
+        assertTrue(old.fullReader)
         val full=old.copy(fullReader=true,readerSize=22,face=1)
         full.save(prefs)
         assertEquals(full,AppSettings.load(prefs))
@@ -334,7 +335,7 @@ class DashboardLogicTest {
     )
 }
 
-private class MemoryPrefs : SharedPreferences {
+internal class MemoryPrefs : SharedPreferences {
     private val data = mutableMapOf<String, Any>()
     override fun getAll(): MutableMap<String, *> = HashMap(data)
     override fun getString(key: String?, defValue: String?) = data[key] as? String ?: defValue

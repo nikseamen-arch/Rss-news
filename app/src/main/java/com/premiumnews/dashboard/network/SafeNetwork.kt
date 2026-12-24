@@ -10,14 +10,32 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+/** Нет связи или сеть оборвалась: это не ошибка сайта и не повод ставить паузу. */
+fun noConnection(e: Throwable): Boolean = e is java.net.UnknownHostException || e is java.net.SocketException ||
+    e is java.io.InterruptedIOException || e is javax.net.ssl.SSLHandshakeException
+
+/** Помнит недавние попытки, чтобы не тратить трафик на повторы. */
+class Attempts(context: android.content.Context, name: String, private val ttl: Long) {
+    private val prefs = context.getSharedPreferences(name, 0)
+    fun recent(id: String): Boolean = System.currentTimeMillis() - prefs.getLong(id, 0L) in 0L until ttl
+    fun add(id: String) {
+        val now = System.currentTimeMillis()
+        val edit = prefs.edit()
+        prefs.all.forEach { (key, value) -> if (value !is Long || now - value !in 0L until ttl) edit.remove(key) }
+        edit.putLong(id, now).apply()
+    }
+}
+
+enum class TrafficKind(val label: String) { PHOTO("Фото"), RSS("RSS"), ARTICLE("Статьи"), AI("AI") }
+
 object SafeNetwork {
     @Volatile private var cachedClient: OkHttpClient? = null
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .addNetworkInterceptor(Budget).addInterceptor { chain -> if (Budget.left() == 0L) throw java.io.IOException("Офлайн или лимит") else chain.proceed(chain.request()) }
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .callTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(120, TimeUnit.SECONDS)
             .followSslRedirects(false)
             .build()
     }
@@ -27,7 +45,7 @@ object SafeNetwork {
     }
     fun request(url: String): Request.Builder {
         require(url.startsWith("https://", true)) { "Требуется HTTPS" }
-        return Request.Builder().url(url).header("User-Agent", "PremiumNewsDashboard/1.2 (Android RSS reader)")
+        return Request.Builder().url(url).header("User-Agent", "PremiumNewsDashboard/1.7 (Android RSS reader)")
     }
     fun boundedBytes(response: Response, max: Int): ByteArray {
         val body = response.body ?: throw IOException("Пустой ответ")

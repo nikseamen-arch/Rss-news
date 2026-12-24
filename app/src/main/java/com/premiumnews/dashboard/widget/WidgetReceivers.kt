@@ -53,3 +53,6 @@ class CompactNewsReceiver : BaseNewsWidget(WidgetKind.Compact)
 class PremiumNewsReceiver : BaseNewsWidget(WidgetKind.Premium)
 class FeedNewsReceiver : BaseNewsWidget(WidgetKind.Feed)
 class DashboardNewsReceiver : BaseNewsWidget(WidgetKind.Dashboard)
+class TrafficReceiver : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = WidgetUpdater.renderTraffic(context, ids)
+}

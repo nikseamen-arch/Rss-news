@@ -12,15 +12,27 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "com.premiumnews.dashboard.expanded"
+        applicationId = "com.premiumnews.reader"
         minSdk = 35
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.6.8"
+        versionCode = 16
+        versionName = "1.7.0"
         buildConfigField("String", "AI_PROXY_ENDPOINT", "\"${aiProxyEndpoint}\"")
+    }
+    // Ключ приходит из окружения (секреты GitHub). Без него APK получается неподписанным.
+    val keystorePath = System.getenv("KEYSTORE_FILE")
+    signingConfigs {
+        if (!keystorePath.isNullOrBlank()) create("release") {
+            storeFile = file(keystorePath)
+            storeType = "pkcs12"
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "premiumnews"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
     }
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -49,9 +61,8 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("net.sf.kxml:kxml2:2.3.0")
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
     testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")

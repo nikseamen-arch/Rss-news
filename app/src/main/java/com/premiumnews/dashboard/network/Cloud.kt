@@ -7,6 +7,9 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.io.IOException
 
+/** Прокси работает, но конкретную статью открыть не смог. */
+class ArticleRefused(message:String):IOException(message)
+
 object Cloud {
     const val modelDefault="workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast"
     const val idHeader="cf-aig-gateway-id"
@@ -50,6 +53,7 @@ object Cloud {
         } else JSONObject().put("url",url).put("kind",kind).put("language",lang).put("long",long)
         val b=SafeNetwork.request(dest).header("Authorization",bearer(token))
         if(header.isNotBlank()) b.header(header,if(header.equals("cf-aig-authorization",true)) bearer(value) else value)
+        b.tag(TrafficKind::class.java,if(kind=="medium"||kind=="full") TrafficKind.ARTICLE else TrafficKind.AI)
         return b.post(payload.toString().toRequestBody("application/json".toMediaType())).build()
     }
     fun parse(body:String,gateway:Boolean):String {
@@ -74,12 +78,18 @@ object Cloud {
         for(key in listOf(bearer(token).removePrefix("Bearer "),bearer(value).removePrefix("Bearer ")).filter{it.isNotBlank()}) info=info.replace(key,"***")
         return info.replace(Regex("(?i)Bearer +[^ ]+|cfut_[a-z0-9_-]+"),"***").take(1500)
     }
+    fun refused(code:Int,body:String,gw:Boolean):Boolean {
+        if(gw) return false
+        val text=runCatching{JSONObject(body).optString("text")}.getOrDefault("")
+        return code==422 || (code==403 && text=="Domain") || (code==502 && text=="Unavailable")
+    }
     fun call(endpoint:String,token:String,kind:String,url:String="",lang:String="ru",long:Boolean=false,
              header:String="",value:String="",model:String=modelDefault,article:String=""):String {
         val req=request(endpoint,token,kind,url,lang,long,header,value,model,article)
         val gw=gateway(endpoint)
         return SafeNetwork.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).build().newCall(req).execute().use {
             if(!it.isSuccessful) {
+                if(kind!="ping" && refused(it.code,runCatching{it.peekBody(4096).string()}.getOrDefault(""),gw)) throw ArticleRefused("Worker не смог открыть статью")
                 val detail=runCatching{details(it.peekBody(16384).string(),token,value)}.getOrDefault("")
                 throw IOException(problem(it.code,gw)+if(detail.isBlank()) "" else "\nСервер · $detail")
             }

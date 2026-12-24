@@ -3,7 +3,6 @@ package com.premiumnews.dashboard.domain
 import com.premiumnews.dashboard.data.NewsItem
 import com.premiumnews.dashboard.data.ImageTraffic
 import com.premiumnews.dashboard.data.RssSource
-import org.kxml2.io.KXmlParser
 import org.xmlpull.v1.XmlPullParser
 import java.io.InputStream
 import com.premiumnews.dashboard.network.SafeNetwork
@@ -16,6 +15,9 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
+/** Android XML; в JVM-тестах подменяется. */
+internal object Xml { @Volatile var create: () -> XmlPullParser = { android.util.Xml.newPullParser() } }
+
 class FeedFailure(message: String) : Exception(message)
 
 class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
@@ -23,7 +25,7 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
         val url = source.url.trim()
         if (!url.startsWith("https://")) throw FeedFailure("Неверный URL")
         try {
-            client.newCall(SafeNetwork.request(url).build()).execute().use { response ->
+            client.newCall(SafeNetwork.request(url).tag(com.premiumnews.dashboard.network.TrafficKind::class.java, com.premiumnews.dashboard.network.TrafficKind.RSS).build()).execute().use { response ->
                 if (!response.isSuccessful) throw FeedFailure("HTTP " + response.code)
                 parse(source, SafeNetwork.boundedBytes(response, 4 * 1024 * 1024).inputStream(), mode, depth)
             }
@@ -31,7 +33,7 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
         } catch (error: IllegalArgumentException) { throw FeedFailure("Неверный URL")
         } catch (error: FeedFailure) {
             throw error
-        } catch (_: java.net.SocketTimeoutException) {
+        } catch (_: java.io.InterruptedIOException) {
             throw FeedFailure("Тайм-аут подключения")
         } catch (_: org.xmlpull.v1.XmlPullParserException) {
             throw FeedFailure("Ошибка XML")
@@ -43,9 +45,8 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
     fun parse(source: RssSource, xml: String): List<NewsItem> = parse(source, xml.byteInputStream())
 
     fun parse(source: RssSource, input: InputStream, mode: ImageTraffic = ImageTraffic.NORMAL, depth:Int = 0): List<NewsItem> {
-        val parser = KXmlParser()
+        val parser = Xml.create()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-        // KXmlParser 2.3 does not support the process-docdecl feature. Reject DOCTYPE explicitly.
         val bytes = input.readNBytes(4 * 1024 * 1024 + 1)
         if (bytes.size > 4 * 1024 * 1024) throw FeedFailure("RSS слишком большой")
         if (bytes.toString(Charsets.ISO_8859_1).replace("\u0000", "").contains("<!DOCTYPE", true)) throw FeedFailure("Небезопасный XML")
@@ -80,7 +81,7 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
                                 val rel = parser.getAttributeValue(null, "rel").orEmpty()
                                 if (parser.depth == itemDepth + 1 && (rel.isBlank() || rel == "alternate")) link = href ?: readText(parser)
                             }
-                            "title" -> title = readText(parser)
+                            "title" -> if (parser.depth == itemDepth + 1 && (title.isBlank() || parser.prefix.isNullOrEmpty())) title = readText(parser)
                             "description", "summary", "encoded" -> {
                                 val raw = readText(parser)
                                 if (description.isBlank() || (depth > 0 && raw.stripHtml().length > description.stripHtml().length)) description = raw
@@ -99,7 +100,8 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
                                     image = image.ifBlank { raw.imageFromHtml(mode) }
                                 }
                             }
-                            "pubdate", "published", "updated" -> date = readText(parser)
+                            "pubdate", "published" -> if (parser.depth == itemDepth + 1) date = readText(parser)
+                            "updated", "date" -> if (parser.depth == itemDepth + 1 && date.isBlank()) date = readText(parser)
                             "enclosure", "thumbnail" -> {
                                 val candidate = parser.getAttributeValue(null, "url").orEmpty()
                                 val type = parser.getAttributeValue(null, "type").orEmpty()
@@ -152,7 +154,7 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
     fun previewImage(page: String): String? {
         if (!page.startsWith("https://")) return null
         return try {
-            client.newCall(SafeNetwork.request(page).header("Accept", "text/html").build()).execute().use { response ->
+            client.newCall(SafeNetwork.request(page).header("Accept", "text/html").tag(com.premiumnews.dashboard.network.TrafficKind::class.java, com.premiumnews.dashboard.network.TrafficKind.PHOTO).build()).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val stream = response.body?.byteStream() ?: return null
                 val html = stream.bufferedReader().use { reader ->
@@ -167,12 +169,17 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
                 }
                 ogImage(html)?.let { resolveHttps(page, it) }?.ifBlank { null }
             }
+        } catch (error: java.io.IOException) {
+            // Обрыв связи не считается проверкой страницы.
+            if (com.premiumnews.dashboard.network.noConnection(error)) throw error
+            null
         } catch (_: Exception) { null }
     }
 
     private fun resolveHttps(base: String, raw: String): String {
         if (raw.isBlank()) return ""
-        return runCatching { URI(base).resolve(raw.trim()).toString() }.getOrDefault("").takeIf { it.startsWith("https://") }.orEmpty()
+        return runCatching { URI(base).resolve(raw.trim()).toString() }.getOrDefault("")
+            .let { if (it.startsWith("http://")) "https://" + it.removePrefix("http://") else it }.takeIf { it.startsWith("https://") }.orEmpty()
     }
 
     fun ogImage(html: String): String? {
@@ -206,23 +213,32 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
         return path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".gif")
     }
 
-    private fun parseDate(raw: String): Long {
-        if (raw.isBlank()) return 0L
-        val patterns = listOf("EEE, dd MMM yyyy HH:mm:ss Z", "yyyy-MM-dd'T'HH:mm:ssXXX", "yyyy-MM-dd'T'HH:mm:ss'Z'")
+    internal fun parseDate(raw: String): Long {
+        val value = raw.trim().replace(Regex("^[A-Za-z]{3,9}\\.?,?\\s+(?=\\d)"), "")
+            .replace(Regex("^(\\d{1,2}\\s+[A-Za-z]{3,9})\\s+(\\d{2})\\s"), "$1 20$2 ")
+            .replace(Regex("(:\\d{2})\\.\\d+"), "$1")
+        if (value.isBlank()) return 0L
+        val patterns = listOf(
+            "dd MMM yyyy HH:mm:ss Z", "dd MMM yyyy HH:mm Z", "dd MMM yyyy HH:mm:ss", "dd MMM yyyy",
+            "yyyy-MM-dd'T'HH:mm:ssXXX", "yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd'T'HH:mmXXX", "yyyy-MM-dd HH:mm:ssXXX",
+            "yyyy-MM-dd HH:mm:ss Z", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd",
+        )
         for (pattern in patterns) {
             try {
                 val format = SimpleDateFormat(pattern, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC"); isLenient = false }
-                return format.parse(raw)?.time ?: continue
+                return format.parse(value)?.time ?: continue
             } catch (_: Exception) { }
         }
         return 0L
     }
 
-    private fun String.stripHtml(): String = replace(Regex("<[^>]*>"), " ")
-        .replace("\u0026nbsp;", " ")
-        .replace("\u0026amp;", "\u0026")
-        .replace("\u0026quot;", "\"")
-        .replace(Regex("\\s+"), " ")
+    private fun String.withoutTags() = replace(Regex("</?[a-zA-Z][^>]*>|<!--.*?-->", RegexOption.DOT_MATCHES_ALL), " ")
+
+    private fun String.stripHtml(): String {
+        val plain = withoutTags()
+        val decoded = if ('&' in plain) org.jsoup.parser.Parser.unescapeEntities(plain, false).withoutTags() else plain
+        return decoded.replace('\u00a0', ' ').replace(Regex("\\s+"), " ")
+    }
 
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray())

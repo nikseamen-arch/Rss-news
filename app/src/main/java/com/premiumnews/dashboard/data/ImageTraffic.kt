@@ -21,7 +21,7 @@ enum class ImageTraffic(val key: String, val label: String, val detail: String) 
     }
     fun request(url: String): Request? {
         if (!allowsImages) return null
-        val builder = SafeNetwork.request(url)
+        val builder = SafeNetwork.request(url).tag(com.premiumnews.dashboard.network.TrafficKind::class.java, com.premiumnews.dashboard.network.TrafficKind.PHOTO)
         if (this == SAVER) {
             builder.tag(ImageTraffic::class.java,SAVER)
                 .header("Range","bytes=0-"+(maxBytes-1))

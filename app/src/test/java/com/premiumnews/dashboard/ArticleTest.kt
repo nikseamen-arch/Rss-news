@@ -5,6 +5,7 @@ import com.premiumnews.dashboard.data.*
 import org.junit.Assert.*
 import org.junit.Test
 class ArticleTest {
+    init { com.premiumnews.dashboard.domain.Xml.create = { org.kxml2.io.KXmlParser() } }
     @Test fun paragraphs(){
         val text="Длинный абзац ".repeat(20).trim()
         val html="<article><header>Шапка</header><p>Заголовок</p><p>$text</p><aside><p>Реклама</p></aside><p>Финал</p></article>"

@@ -10,7 +10,8 @@ data class AppSettings(
     val homeSearch: Boolean = true,
     val homeCategories: Boolean = true,
     val homeSummary: Boolean = true,
-    val fullReader: Boolean = false,
+    val homeText: Boolean = false,
+    val fullReader: Boolean = true,
     val extraName:String="", val extraValue:String="", val aiModel:String=com.premiumnews.dashboard.network.Cloud.modelDefault,
     val token: String = "",
     val readerSize: Int = 18,
@@ -56,6 +57,7 @@ data class AppSettings(
             .putBoolean("homeSearch",homeSearch)
             .putBoolean("homeCategories",homeCategories)
             .putBoolean("homeSummary",homeSummary)
+            .putBoolean("home_text",homeText)
             .putBoolean("fullReader",fullReader)
             .putString("extraName",extraName).putString("extraValue",extraValue).putString("aiModel",aiModel)
             .putString("token",token)
@@ -100,11 +102,12 @@ data class AppSettings(
             homeSearch=prefs.getBoolean("homeSearch",true),
             homeCategories=prefs.getBoolean("homeCategories",true),
             homeSummary=prefs.getBoolean("homeSummary",true),
-            fullReader=prefs.getBoolean("fullReader",false),
+            homeText=prefs.getBoolean("home_text",false),
+            fullReader=prefs.getBoolean("fullReader",true),
             extraName=prefs.getString("extraName","").orEmpty(),extraValue=prefs.getString("extraValue","").orEmpty(),aiModel=prefs.getString("aiModel",com.premiumnews.dashboard.network.Cloud.modelDefault).orEmpty(),
             token=prefs.getString("token","").orEmpty(),
-            readerSize=prefs.getInt("readerSize",18),
-            face=prefs.getInt("face",0),
+            readerSize=prefs.getInt("readerSize",18).coerceIn(14,24),
+            face=prefs.getInt("face",0).coerceIn(0,2),
             keywords=prefs.getString("keywords","").orEmpty(),
             font = prefs.getInt("font", 16),
             animations = prefs.getBoolean("animations", true),
@@ -156,6 +159,11 @@ fun List<NewsItem>.forFeed(selected: String, settings: AppSettings): List<NewsIt
     }
     val unique = if (settings.dedupe) filtered.distinctBy { it.title.trim().lowercase(Locale.ROOT) } else filtered
     return if (settings.newestFirst) unique.sortedByDescending { it.publishedAt } else unique.sortedBy { it.publishedAt }
+}
+
+fun NewsItem.urgent(settings: AppSettings): Boolean {
+    val words = settings.keywords.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    return listOf("срочно", "молния", "breaking").any { title.hasWord(it) } || words.any { title.contains(it, true) }
 }
 
 val NewsCategories = listOf("Мир", "Ближний Восток", "Политика", "Экономика", "Технологии", "Военные события", "Наука", "Спорт", "Космос", "Бизнес")

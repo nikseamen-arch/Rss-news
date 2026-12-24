@@ -17,8 +17,11 @@ object ProxyState {
         p.edit().putInt("proxyResult",if(ok)1 else -1).putLong("proxyTime",System.currentTimeMillis()).apply()
     }
     fun <T> track(p:SharedPreferences,a:AppSettings,block:()->T):T {
-        return try {block().also{mark(p,a,true)}} catch(e:Exception){
-            if(Budget.left()>0) mark(p,a,false)
+        return try {block().also{mark(p,a,true)}} catch(e:ArticleRefused){
+            mark(p,a,true)
+            throw e
+        } catch(e:Exception){
+            if(!noConnection(e) && Budget.left()>0) mark(p,a,false)
             throw e
         }
     }
