@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
     private var opmlMessage by mutableStateOf("")
     private var openNewsId by mutableStateOf<String?>(null)
     private var returnId: String? = null
+    private var closeOnStop: (() -> Unit)? = null
 
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val exportOpml = registerForActivityResult(ActivityResultContracts.CreateDocument("application/xml")) { uri ->
@@ -200,6 +201,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        closeOnStop?.invoke()
+        closeOnStop = null
         WidgetUpdater.updateAll(this)
     }
 
@@ -281,12 +284,13 @@ class MainActivity : ComponentActivity() {
                     onClear = { lifecycleScope.launch { repository.clearCache(); Articles.clear(this@MainActivity, keepSaved = true); WidgetUpdater.updateAll(this@MainActivity) } },
                     openNewsId = openNewsId,
                     onNewsOpened = { openNewsId = null },
-                    onReaderClosed = { id ->
-                        // Новость открыта из лаунчера: «Назад» возвращает на его страницу новостей.
-                        if (id == returnId) {
+                    onReaderClosing = { id, close ->
+                        // Новость открыта из лаунчера: уходим вместе с ней, не показывая список программы.
+                        // Читалка закрывается уже в фоне (onStop).
+                        if (id == returnId && moveTaskToBack(true)) {
                             returnId = null
-                            moveTaskToBack(true)
-                        }
+                            closeOnStop = close
+                        } else close()
                     },
                 )
             }
@@ -329,7 +333,7 @@ private fun PremiumNewsApp(
     onAskNotify: () -> Unit,
     onClear: () -> Unit,
     openNewsId: String?,
-    onReaderClosed: (String) -> Unit,
+    onReaderClosing: (String, () -> Unit) -> Unit,
     onNewsOpened: () -> Unit,
 ) {
     val news by repository.news.collectAsState(initial = emptyList())
@@ -366,7 +370,10 @@ private fun PremiumNewsApp(
         finally { reader.loading = false }
     }
     val actions = ReaderActions(
-        close = { val closed = selectedId; selectedId = null; selected = null; closed?.let(onReaderClosed) },
+        close = {
+            val clear = { selectedId = null; selected = null }
+            selectedId?.let { onReaderClosing(it, clear) } ?: clear()
+        },
         save = { value -> current?.let { scope.launch { repository.save(it.id, value) } } },
         summary = { value -> current?.let { scope.launch { repository.saveSummary(it.id, value) } } },
         settings = onSettings,
