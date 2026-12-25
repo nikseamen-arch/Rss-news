@@ -112,4 +112,4 @@ Release в текущем Gradle-файле не имеет signingConfig, по�
 
 **1.8.2 (versionCode 20):** при возврате в лаунчер читалка остаётся на экране до onStop, чтобы не мелькал список.
 
-1.9.0: `LauncherReaderActivity` показывает статью окном поверх своего лаунчера (место передаётся в extras window_left/top/right/bottom); лента отдаёт поле read.
+1.9.1: `LauncherReaderActivity` показывает статью окном поверх своего лаунчера (место передаётся в extras window_left/top/right/bottom); лента отдаёт поле read.

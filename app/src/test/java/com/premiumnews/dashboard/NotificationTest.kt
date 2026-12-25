@@ -6,7 +6,7 @@ import org.junit.Test
 
 class NotificationTest {
     @Test fun summaryReplacesDescription() =
-        assertEquals("Заголовок\n\nAI-резюме: Коротко.", notificationText("Заголовок", " Коротко. ", "Описание"))
+        assertEquals("Коротко.", notificationText("Заголовок", " Коротко. ", "Описание"))
 
     @Test fun descriptionWithoutSummary() =
         assertEquals("Заголовок\n\nОписание", notificationText("Заголовок", "", "Описание"))

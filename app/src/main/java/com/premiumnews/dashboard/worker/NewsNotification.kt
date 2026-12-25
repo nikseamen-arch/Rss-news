@@ -18,12 +18,13 @@ import com.premiumnews.dashboard.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Текст раскрытого уведомления: заголовок и резюме AI, без него описание из ленты. */
+/** Текст раскрытого уведомления: резюме AI, а без него заголовок и описание из ленты. */
 fun notificationText(title: String, summary: String, description: String): String {
     val ai = summary.trim()
     val feed = description.trim()
+    // Резюме пересказывает заголовок, поэтому показывается одно, без подписи.
+    if (ai.isNotEmpty()) return ai
     val body = when {
-        ai.isNotEmpty() -> "AI-резюме: $ai"
         feed.isNotEmpty() && feed != title.trim() -> if (feed.length > 600) feed.take(600).trimEnd() + "…" else feed
         else -> ""
     }
@@ -48,11 +49,12 @@ object NewsNotification {
         if (muted) { channel.setSound(null, null); channel.enableVibration(false) }
         manager.createNotificationChannel(channel)
         val open = Intent(context, MainActivity::class.java).putExtra(WidgetUpdater.EXTRA_ID, item.id)
+        val summary = if (settings.aiEnabled) item.aiSummary.trim() else ""
         val builder = Notification.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle(item.source)
-            .setContentText(item.title)
-            .setStyle(Notification.BigTextStyle().bigText(notificationText(item.title, if (settings.aiEnabled) item.aiSummary else "", item.description)))
+            .setContentText(summary.ifEmpty { item.title })
+            .setStyle(Notification.BigTextStyle().bigText(notificationText(item.title, summary, item.description)))
             // Дополнение резюме не должно звучать повторно.
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
