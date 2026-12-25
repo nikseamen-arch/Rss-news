@@ -52,6 +52,15 @@ class FeedProvider : ContentProvider() {
                     if (allowed) RefreshScheduler.now(app)
                     putBoolean("started", allowed)
                 }
+                // Подключение к AI для «Умных папок» лаунчера; только той же подписи (checkCaller).
+                "ai" -> Bundle().apply {
+                    val settings = AppSettings.load(app.getSharedPreferences("premium_ui", 0))
+                    putString("endpoint", settings.aiEndpoint)
+                    putString("token", settings.token)
+                    putString("header", settings.extraName)
+                    putString("value", settings.extraValue)
+                    putString("model", settings.aiModel)
+                }
                 else -> Bundle()
             }
         } finally {
