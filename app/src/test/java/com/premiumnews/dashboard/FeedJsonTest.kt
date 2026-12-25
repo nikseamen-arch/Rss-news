@@ -15,6 +15,7 @@ class FeedJsonTest {
         assertEquals(FEED_LIMIT, items.length())
         val first = items.getJSONObject(0)
         assertEquals("id1", first.getString("id"))
+        assertEquals(false, first.getBoolean("read"))
         assertEquals("Резюме", first.getString("summary"))
         assertEquals(400, first.getString("description").length)
     }

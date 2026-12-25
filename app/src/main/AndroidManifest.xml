@@ -17,6 +17,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Статья в окне поверх своего лаунчера, отдельной задачей. -->
+        <activity android:name=".LauncherReaderActivity" android:exported="true" android:taskAffinity=""
+            android:excludeFromRecents="true" android:theme="@style/Theme.PremiumNews.Window"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
         <!-- Лента для своего лаунчера; подпись вызывающего проверяется в коде. -->
         <provider android:name=".feed.FeedProvider" android:authorities="com.premiumnews.reader.feed" android:exported="true" />
         <activity android:name=".widget.WidgetConfigActivity" android:exported="false" />

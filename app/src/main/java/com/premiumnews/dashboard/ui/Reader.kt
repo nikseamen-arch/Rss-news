@@ -4,6 +4,18 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -216,6 +228,65 @@ fun ReaderScreen(item: NewsItem, opt: AppSettings, state: ReaderState, scroll: S
         ) {
             IconButton(onClick = actions.close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = colors.text) }
             ReaderButtons(item, opt, actions)
+        }
+    }
+}
+
+/** Место окна статьи на экране, в пикселях. */
+data class WindowBounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/**
+ * Окно статьи поверх лаунчера: выезжает справа на место ленты. Закрывается кнопкой внизу справа, «Назад»
+ * и тапом мимо. Если места не передали или экран уже сложен, занимает весь экран.
+ */
+@Composable
+fun ReaderWindow(
+    item: NewsItem, opt: AppSettings, state: ReaderState, scroll: ScrollState, actions: ReaderActions,
+    bounds: WindowBounds, animations: Boolean,
+) {
+    val colors = PremiumTheme.colors
+    val shown = remember { Animatable(if (animations) 0f else 1f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween(260)) }
+    val close: () -> Unit = {
+        scope.launch {
+            if (animations) shown.animateTo(0f, tween(220))
+            actions.close()
+        }
+    }
+    BackHandler(onBack = close)
+    BoxWithConstraints(
+        Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close),
+    ) {
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val fits = maxWidth >= 600.dp && bounds.right > bounds.left && bounds.bottom > bounds.top &&
+            bounds.right <= width && bounds.bottom <= height
+        val density = LocalDensity.current
+        val shape = RoundedCornerShape(if (fits) 22.dp else 0.dp)
+        val place = if (fits) with(density) {
+            Modifier.offset { IntOffset(bounds.left, bounds.top) }
+                .size((bounds.right - bounds.left).toDp(), (bounds.bottom - bounds.top).toDp())
+        } else Modifier.fillMaxSize()
+        val travel = width - if (fits) bounds.left else 0
+        Column(
+            place.graphicsLayer { translationX = (1f - shown.value) * travel }
+                .clip(shape)
+                .background(if (colors.background == Color.Black) Color(0xFF10151E) else colors.background)
+                .border(if (fits) 1.dp else 0.dp, colors.divider, shape)
+                // Тап по самой статье окно не закрывает.
+                .clickable(remember { MutableInteractionSource() }, indication = null) {}
+                .then(if (fits) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                ReaderButtons(item, opt, actions)
+            }
+            ReadingProgress(scroll)
+            ReaderBody(item, opt, state, scroll, actions, header = true)
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
+                PremiumButton(text = "✕  Закрыть", onClick = close)
+            }
         }
     }
 }

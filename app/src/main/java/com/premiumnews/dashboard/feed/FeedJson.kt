@@ -17,6 +17,7 @@ internal fun feedJson(items: List<NewsItem>): String {
                 .put("source", it.source)
                 .put("category", it.category)
                 .put("published", it.publishedAt)
+                .put("read", it.read)
                 .put("summary", it.aiSummary.take(600))
                 .put("description", it.description.take(400))
         )
