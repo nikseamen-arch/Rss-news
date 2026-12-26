@@ -14,11 +14,13 @@ import com.premiumnews.dashboard.data.AppSettings
 import com.premiumnews.dashboard.data.NewsCategories
 import com.premiumnews.dashboard.data.NewsDatabase
 import com.premiumnews.dashboard.data.forFeed
+import com.premiumnews.dashboard.network.Articles
+import com.premiumnews.dashboard.network.Budget
 import com.premiumnews.dashboard.network.ThumbnailCache
 import com.premiumnews.dashboard.worker.RefreshScheduler
-import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileNotFoundException
+import kotlinx.coroutines.runBlocking
 
 /**
  * Лента для своего лаунчера. Доступ только приложениям с той же подписью.
@@ -51,6 +53,20 @@ class FeedProvider : ContentProvider() {
                     val allowed = RefreshScheduler.allowed(app)
                     if (allowed) RefreshScheduler.now(app)
                     putBoolean("started", allowed)
+                }
+                // Одна новость целиком для окна в лаунчере. Текст берётся по настройке «Предзагрузка новостей», с теми же
+                // ограничениями сети, что и при чтении в самой программе.
+                "article" -> Bundle().apply {
+                    val dao = NewsDatabase.get(app).newsDao()
+                    runBlocking {
+                        val item = arg?.let { dao.find(it) } ?: return@runBlocking
+                        dao.markRead(item.id)
+                        Budget.init(app)
+                        val read = Articles.read(app, item)
+                        putString("text", read.text.take(100_000))
+                        putString("status", read.status)
+                        putString("summary", item.aiSummary)
+                    }
                 }
                 // Подключение к AI для «Умных папок» лаунчера; только той же подписи (checkCaller).
                 "ai" -> Bundle().apply {
