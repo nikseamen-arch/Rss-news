@@ -15,9 +15,9 @@ android {
         applicationId = "com.premiumnews.reader"
         minSdk = 35
         targetSdk = 35
-        versionCode = 26
+        versionCode = 27
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionName = "1.12.0"
+        versionName = "1.12.1"
         buildConfigField("String", "AI_PROXY_ENDPOINT", "\"${aiProxyEndpoint}\"")
     }
     // Ключ приходит из окружения (секреты GitHub). Без него APK получается неподписанным.

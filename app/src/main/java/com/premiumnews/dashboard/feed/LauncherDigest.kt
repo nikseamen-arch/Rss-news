@@ -31,8 +31,10 @@ data class Digest(val text: String, val type: String) {
  * Лента, читалка и AI-резюме самой программы этим не пользуются и не меняются.
  */
 object LauncherDigest {
-    /** Столько первых новостей готовим заранее; остальные — при открытии. */
-    const val COUNT = 10
+    /** Готовим всю страницу лаунчера. Готовое хранится, поэтому при обновлении запрашиваются только новые новости. */
+    const val COUNT = FEED_LIMIT
+    /** Фото в режиме «Экономия» заранее — только для верха страницы. */
+    private const val SAVER_PHOTOS = 10
     /** Лаунчером не пользовались дольше — заранее не готовим: экономия трафика и квоты AI. */
     private const val ACTIVE = 6L * 60 * 60 * 1000
 
@@ -111,16 +113,16 @@ object LauncherDigest {
             val cfg = settings(c)
             if (!on(cfg)) return
             val items = page(c, cfg)
-            for (part in waiting(c, items).chunked(3)) {
+            for (part in waiting(c, items).chunked(5)) {
                 if (System.currentTimeMillis() < pausedUntil || !RefreshScheduler.allowed(c)) break
                 coroutineScope { part.map { async(Dispatchers.IO) { make(c, it) } }.awaitAll() }
             }
             if (cfg.prepareImages) {
                 val cache = ThumbnailCache(c)
-                val missing = withContext(Dispatchers.IO) { items.take(COUNT).filter { it.imageUrl.startsWith("https://") && !cache.has(it.imageUrl) } }
+                val missing = withContext(Dispatchers.IO) { items.take(if (cfg.imageTraffic == ImageTraffic.SAVER) SAVER_PHOTOS else COUNT).filter { it.imageUrl.startsWith("https://") && !cache.has(it.imageUrl) } }
                 if (missing.isNotEmpty()) PhotoWorker.enqueue(c, cfg.imageTraffic, missing, launcher = true)
             }
-            dir(c).listFiles()?.sortedByDescending { it.lastModified() }?.drop(100)?.forEach { it.delete() }
+            dir(c).listFiles()?.sortedByDescending { it.lastModified() }?.drop(200)?.forEach { it.delete() }
         } finally { working = false }
     }
 
