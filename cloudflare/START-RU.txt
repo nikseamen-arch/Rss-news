@@ -7,6 +7,7 @@ Worker читает статью на сервере Cloudflare и присыл�
 2. В этом Worker: Settings → Variables and Secrets → Add. Тип Secret, имя TOKEN, значение — 32 и больше случайных латинских букв и цифр → Deploy. Сохраните значение себе.
 3. Вкладка Bindings → Add binding → Workers AI. Имя: AI → Add binding.
 4. Edit code. Удалите весь прежний код, вставьте содержимое worker.mjs → Deploy.
+   Или без вставки кода: Settings → Build → Connect, выбрать этот репозиторий, ветку с кодом и Root directory /cloudflare. Имя Worker должно совпадать с name в wrangler.toml.
 5. Скопируйте адрес вида https://news-launcher.ИМЯ.workers.dev
 
 В Premium News: Настройки → AI-резюме → Worker для лаунчера. Введите адрес и TOKEN, нажмите «Проверить», затем «Сохранить».

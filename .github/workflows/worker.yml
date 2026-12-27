@@ -15,3 +15,6 @@ jobs:
         with: { node-version: 22 }
       - run: npm install --no-save --prefix /tmp/mf miniflare@3
       - run: NODE_PATH=/tmp/mf/node_modules node cloudflare/check.cjs cloudflare/worker.mjs
+      # То же, что делает Cloudflare при сборке из GitHub, но без публикации.
+      - run: npx --yes wrangler@4 deploy --dry-run
+        working-directory: cloudflare
