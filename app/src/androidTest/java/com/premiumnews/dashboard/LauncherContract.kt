@@ -12,6 +12,7 @@ import com.premiumnews.dashboard.network.Articles
 import java.io.File
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -39,6 +40,13 @@ class LauncherContract {
         dao.clearCache()
         dao.upsertSource(on); dao.upsertSource(off)
         dao.upsertNews((1..3).map { story(it) })
+    }
+
+    /** База общая с WidgetShots: свои новости, в том числе избранные, убираем. */
+    @After fun clean() = runBlocking {
+        dao.latest(500).forEach { dao.setSaved(it.id, false); dao.setSummarySaved(it.id, false) }
+        dao.clearCache()
+        dao.allSources().forEach { dao.deleteSource(it) }
     }
 
     @Test fun feedHasEveryFieldTheLauncherReads() {
