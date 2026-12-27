@@ -14,8 +14,8 @@ Android RSS-ридер и четыре виджета для Samsung One UI / AM
 
 | Параметр | Значение |
 |---|---|
-| Версия | 1.12.1 |
-| versionCode | 27 |
+| Версия | 1.12.2 |
+| versionCode | 28 |
 | applicationId | com.premiumnews.reader |
 | namespace | com.premiumnews.dashboard |
 | minSdk / targetSdk / compileSdk | 35 / 35 / 35 (Android 15+) |

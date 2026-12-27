@@ -19,7 +19,6 @@ import androidx.lifecycle.lifecycleScope
 import com.premiumnews.dashboard.data.AppSettings
 import com.premiumnews.dashboard.data.NewsItem
 import com.premiumnews.dashboard.data.NewsRepository
-import com.premiumnews.dashboard.feed.Digest
 import com.premiumnews.dashboard.feed.LauncherDigest
 import com.premiumnews.dashboard.network.Articles
 import com.premiumnews.dashboard.network.Budget
@@ -73,7 +72,7 @@ class LauncherReaderActivity : ComponentActivity() {
                 try {
                     reader.article = if (!digested) Articles.read(applicationContext, current, manual = reader.request > 0)
                     else if (reader.request > 0) Articles.forLauncher(applicationContext, current)
-                    else (LauncherDigest.make(applicationContext, current) ?: Digest(current.description, "rss")).let { Articles.ResultText(it.text, it.label) }
+                    else (LauncherDigest.make(applicationContext, current) ?: LauncherDigest.missing(applicationContext, current)).let { Articles.ResultText(it.text, it.label) }
                 }
                 finally { reader.loading = false }
             }

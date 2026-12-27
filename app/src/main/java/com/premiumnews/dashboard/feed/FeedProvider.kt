@@ -67,7 +67,7 @@ class FeedProvider : ContentProvider() {
                         Budget.init(app)
                         // С Worker для лаунчера: один пересказ вместо резюме и строки RSS.
                         if (LauncherDigest.on(AppSettings.load(app.getSharedPreferences("premium_ui", 0)))) {
-                            val digest = LauncherDigest.make(app, item) ?: Digest(item.description.ifBlank { item.title }, "rss")
+                            val digest = LauncherDigest.make(app, item) ?: LauncherDigest.missing(app, item)
                             putString("text", digest.text)
                             putString("status", digest.label)
                             putString("summary", "")

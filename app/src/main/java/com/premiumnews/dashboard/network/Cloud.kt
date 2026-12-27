@@ -88,7 +88,7 @@ object Cloud {
     /** Пересказ для лаунчера: ответ Worker с полем type. */
     fun digest(endpoint:String,token:String,url:String,lang:String):com.premiumnews.dashboard.feed.Digest {
         require(!gateway(endpoint)){"Нужен адрес Worker"}
-        return SafeNetwork.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).build().newCall(request(endpoint,token,"digest",url,lang)).execute().use {
+        return SafeNetwork.client.newBuilder().readTimeout(50,java.util.concurrent.TimeUnit.SECONDS).followRedirects(false).build().newCall(request(endpoint,token,"digest",url,lang)).execute().use {
             val body=String(SafeNetwork.boundedBytes(it,256*1024),Charsets.UTF_8)
             if(!it.isSuccessful) { if(refused(it.code,body,false)) throw ArticleRefused("Worker не смог открыть статью"); throw IOException(problem(it.code,false)) }
             parseDigest(body)

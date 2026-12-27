@@ -10,20 +10,25 @@ import com.premiumnews.dashboard.data.*
 import com.premiumnews.dashboard.network.*
 import com.premiumnews.dashboard.worker.RefreshScheduler
 import java.io.File
+import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Пересказ статьи с Worker. type: ai — пересказ, excerpt — начало статьи (AI не ответил), short — короткая новость целиком. */
 data class Digest(val text: String, val type: String) {
-    val label get() = when (type) { "ai" -> "Пересказ AI"; "excerpt" -> "Начало статьи"; "short" -> "Новость целиком"; else -> "Кратко · сайт не отдал статью" }
+    val label get() = when (type) { "ai" -> "Пересказ AI"; "excerpt" -> "Начало статьи"; "short" -> "Новость целиком"; "wait" -> "Пересказ ещё не готов"; else -> "Кратко · сайт не отдал статью" }
 }
 
 /**
@@ -35,6 +40,8 @@ object LauncherDigest {
     const val COUNT = FEED_LIMIT
     /** Фото в режиме «Экономия» заранее — только для верха страницы. */
     private const val SAVER_PHOTOS = 10
+    private const val PARALLEL = 6
+    private const val ROUNDS = 3
     /** Лаунчером не пользовались дольше — заранее не готовим: экономия трафика и квоты AI. */
     private const val ACTIVE = 6L * 60 * 60 * 1000
 
@@ -43,6 +50,10 @@ object LauncherDigest {
     /** До этого времени не повторяем: Worker ответил ошибкой или нет связи. */
     @Volatile private var pausedUntil = 0L
     @Volatile private var problem = ""
+    /** Не ответили вовремя: до этого времени заранее не повторяем, только при открытии. */
+    private val later = ConcurrentHashMap<String, Long>()
+    private val slow = ConcurrentHashMap.newKeySet<String>()
+    private val lost = AtomicInteger()
     private val locks = ConcurrentHashMap<String, Mutex>()
 
     fun on(cfg: AppSettings) = cfg.launcherUrl.isNotBlank() && cfg.launcherToken.isNotBlank()
@@ -68,7 +79,8 @@ object LauncherDigest {
 
     private fun waiting(c: Context, items: List<NewsItem>): List<NewsItem> {
         val refused = refused(c)
-        return items.take(COUNT).filter { find(c, it.id) == null && !refused.recent(it.id) }
+        val now = System.currentTimeMillis()
+        return items.take(COUNT).filter { find(c, it.id) == null && !refused.recent(it.id) && (later[it.id] ?: 0L) < now }
     }
 
     /** Ставит задание, если есть что готовить и это сейчас возможно. true: задание есть. */
@@ -86,7 +98,10 @@ object LauncherDigest {
     }
 
     /** Адрес или токен сменили: прошлая ошибка больше ничего не значит. */
-    fun reset() { pausedUntil = 0L; problem = "" }
+    fun reset() { pausedUntil = 0L; problem = ""; later.clear() }
+
+    /** Что показать вместо пересказа, которого нет. */
+    fun missing(c: Context, item: NewsItem) = Digest(item.description.ifBlank { item.title }, if (refused(c).recent(item.id)) "rss" else "wait")
 
     /** Для лампочки в лаунчере. */
     fun state(c: Context, items: List<NewsItem>, cfg: AppSettings, queued: Boolean): JSONObject {
@@ -113,10 +128,25 @@ object LauncherDigest {
             val cfg = settings(c)
             if (!on(cfg)) return
             val items = page(c, cfg)
-            for (part in waiting(c, items).chunked(5)) {
+            // Одна медленная новость не держит остальные: шесть запросов идут независимо. Что не ответило — ещё два круга.
+            for (round in 0 until ROUNDS) {
+                val left = waiting(c, items)
+                if (left.isEmpty()) break
+                if (round > 0) delay(10_000)
+                lost.set(0); slow.clear()
+                val gate = Semaphore(PARALLEL)
+                coroutineScope {
+                    left.map { item ->
+                        async(Dispatchers.IO) {
+                            gate.withPermit { if (lost.get() < PARALLEL && System.currentTimeMillis() >= pausedUntil && RefreshScheduler.allowed(c)) make(c, item) }
+                        }
+                    }.awaitAll()
+                }
                 if (System.currentTimeMillis() < pausedUntil || !RefreshScheduler.allowed(c)) break
-                coroutineScope { part.map { async(Dispatchers.IO) { make(c, it) } }.awaitAll() }
             }
+            val now = System.currentTimeMillis()
+            slow.forEach { later[it] = now + 600_000L }
+            if (now >= pausedUntil && lost.get() > 0 && waiting(c, items).isNotEmpty()) { problem = "connection"; pausedUntil = now + 60_000L }
             if (cfg.prepareImages) {
                 val cache = ThumbnailCache(c)
                 val missing = withContext(Dispatchers.IO) { items.take(if (cfg.imageTraffic == ImageTraffic.SAVER) SAVER_PHOTOS else COUNT).filter { it.imageUrl.startsWith("https://") && !cache.has(it.imageUrl) } }
@@ -133,13 +163,13 @@ object LauncherDigest {
             val cfg = settings(c)
             if (!on(cfg) || refused(c).recent(item.id) || !RefreshScheduler.allowed(c)) return@withLock null
             try {
-                Cloud.digest(cfg.launcherUrl, cfg.launcherToken, item.link, cfg.aiLanguage).also { store(c, item.id, it); reset() }
+                Cloud.digest(cfg.launcherUrl, cfg.launcherToken, item.link, cfg.aiLanguage).also { store(c, item.id, it); lost.set(0); pausedUntil = 0L; problem = "" }
             } catch (e: CancellationException) { throw e
             } catch (_: ArticleRefused) { refused(c).add(item.id); null
+            } catch (_: InterruptedIOException) { slow.add(item.id); null // Долгий ответ — не обрыв связи.
             } catch (e: Exception) {
-                val lost = noConnection(e)
-                problem = if (lost) "connection" else "worker"
-                pausedUntil = System.currentTimeMillis() + if (lost) 60_000L else 900_000L
+                if (noConnection(e)) lost.incrementAndGet()
+                else { problem = "worker"; pausedUntil = System.currentTimeMillis() + 900_000L }
                 null
             }
         }

@@ -10,7 +10,7 @@ async function send(mf,kind,url="https://habr.com/news",t=token){
 const long="Пересказ. ".repeat(20)
 ;(async()=>{
  const ok=make('env.AI={run:async(m,d)=>({choices:[{message:{content:d.messages[1].content.includes("Пример")?'+JSON.stringify(long)+':"BAD"}}]})};')
- const broken=make('env.AI={run:async()=>{throw Error("quota")}};'),strict=make("",{HOSTS:"habr.com"})
+ const broken=make('env.AI={run:async()=>{throw Error("quota")}};'),strict=make("",{HOSTS:"habr.com"}),slow=make('env.AI={run:()=>new Promise(()=>{})};',{AI_MS:"300"}),old=make('env.AI={run:async(m,d)=>{if(d.chat_template_kwargs)throw Error("unknown");return {response:'+JSON.stringify(long)+'}}};')
  try{
   assert.equal((await send(ok,"ping",undefined,"bad")).status,401)
   assert((await send(ok,"ping")).text.includes("для лаунчера"))
@@ -21,10 +21,11 @@ const long="Пересказ. ".repeat(20)
   const s=await send(ok,"digest","https://news.example.com/short");assert.equal(s.type,"short");assert(s.text.includes("Росавиация"))
   const ria=await send(ok,"digest","https://news.example.com/ria");assert.equal(ria.type,"short");assert(ria.text.includes("«РИА» — абзац")&&!ria.text.includes("Меню"))
   const e=await send(broken,"digest");assert.equal(e.type,"excerpt");assert(e.text.length>300&&e.text.length<=900&&e.text.endsWith("."))
+  assert.equal((await send(slow,"digest")).type,"excerpt");assert.equal((await send(old,"digest")).type,"ai")
   assert.equal((await send(ok,"digest","https://news.example.com/empty")).status,422)
   for(const bad of ["https://127.0.0.1/","http://habr.com/","https://localhost/","https://a.internal/","https://[::1]/"])assert.equal((await send(ok,"digest",bad)).status,422)
   assert.equal((await send(strict,"full","https://ria.ru/1")).status,422)
   assert.equal((await send(strict,"full")).status,200)
- }finally{await Promise.all([ok,broken,strict].map(m=>m.dispose()))}
+ }finally{await Promise.all([ok,broken,strict,slow,old].map(m=>m.dispose()))}
  console.log("ALL OK")
 })().catch(e=>{console.error(e);process.exit(1)})
