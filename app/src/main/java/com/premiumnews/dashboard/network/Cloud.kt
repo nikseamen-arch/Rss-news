@@ -85,6 +85,20 @@ object Cloud {
         val text=runCatching{JSONObject(body).optString("text")}.getOrDefault("")
         return code==422 || (code==403 && text=="Domain") || (code==502 && text=="Unavailable")
     }
+    /** Пересказ для лаунчера: ответ Worker с полем type. */
+    fun digest(endpoint:String,token:String,url:String,lang:String):com.premiumnews.dashboard.feed.Digest {
+        require(!gateway(endpoint)){"Нужен адрес Worker"}
+        return SafeNetwork.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).build().newCall(request(endpoint,token,"digest",url,lang)).execute().use {
+            val body=String(SafeNetwork.boundedBytes(it,256*1024),Charsets.UTF_8)
+            if(!it.isSuccessful) { if(refused(it.code,body,false)) throw ArticleRefused("Worker не смог открыть статью"); throw IOException(problem(it.code,false)) }
+            parseDigest(body)
+        }
+    }
+    fun parseDigest(body:String):com.premiumnews.dashboard.feed.Digest {
+        val type=runCatching{JSONObject(body).optString("type")}.getOrDefault("")
+        if(type.isBlank()) throw IOException("В Worker старый код")
+        return com.premiumnews.dashboard.feed.Digest(parse(body,false).trim().take(3000),type)
+    }
     fun call(endpoint:String,token:String,kind:String,url:String="",lang:String="ru",long:Boolean=false,
              header:String="",value:String="",model:String=modelDefault,article:String=""):String {
         val req=request(endpoint,token,kind,url,lang,long,header,value,model,article)

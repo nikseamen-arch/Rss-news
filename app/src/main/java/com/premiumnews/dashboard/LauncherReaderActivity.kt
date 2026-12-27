@@ -19,6 +19,8 @@ import androidx.lifecycle.lifecycleScope
 import com.premiumnews.dashboard.data.AppSettings
 import com.premiumnews.dashboard.data.NewsItem
 import com.premiumnews.dashboard.data.NewsRepository
+import com.premiumnews.dashboard.feed.Digest
+import com.premiumnews.dashboard.feed.LauncherDigest
 import com.premiumnews.dashboard.network.Articles
 import com.premiumnews.dashboard.network.Budget
 import com.premiumnews.dashboard.ui.ReaderActions
@@ -62,18 +64,24 @@ class LauncherReaderActivity : ComponentActivity() {
                 item = id?.let { repository.find(it) }
                 if (item == null) finish() else repository.markRead(item!!.id)
             }
-            val reader = remember(id) { ReaderState() }
+            val digested = remember { LauncherDigest.on(settings) }
+            val reader = remember(id) { ReaderState().apply { if (digested) fullLabel = "Читать статью" } }
             val scroll = rememberSaveable(id, saver = ScrollState.Saver) { ScrollState(0) }
             val current = item
             if (current != null) LaunchedEffect(current.id, reader.request) {
                 reader.loading = true
-                try { reader.article = Articles.read(applicationContext, current, manual = reader.request > 0) }
+                try {
+                    reader.article = if (!digested) Articles.read(applicationContext, current, manual = reader.request > 0)
+                    else if (reader.request > 0) Articles.forLauncher(applicationContext, current)
+                    else (LauncherDigest.make(applicationContext, current) ?: Digest(current.description, "rss")).let { Articles.ResultText(it.text, it.label) }
+                }
                 finally { reader.loading = false }
             }
             CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * scale)) {
                 PremiumTheme(theme) {
                     if (current != null) ReaderWindow(
-                        current, settings, reader, scroll,
+                        // Пересказ уже в тексте: резюме программы было бы повтором.
+                        if (digested) current.copy(aiSummary = "") else current, settings, reader, scroll,
                         ReaderActions(
                             close = { finish() },
                             save = { value -> lifecycleScope.launch { repository.save(current.id, value); item = repository.find(current.id) } },

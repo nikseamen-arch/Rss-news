@@ -87,6 +87,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.premiumnews.dashboard.data.AppSettings
+import com.premiumnews.dashboard.data.LAUNCHER_SEEN
+import com.premiumnews.dashboard.feed.LauncherDigest
 import com.premiumnews.dashboard.data.Backup
 import com.premiumnews.dashboard.data.NewsItem
 import com.premiumnews.dashboard.data.NewsRepository
@@ -246,8 +248,10 @@ class MainActivity : ComponentActivity() {
                         val clearArticles = settings.offline && !next.offline
                         val startAi=next.aiEnabled && !settings.aiEnabled
                         val photoChanged=next.imageTraffic!=settings.imageTraffic || next.feedPhotos!=settings.feedPhotos || next.wifiOnly!=settings.wifiOnly || next.localOnly!=settings.localOnly
+                        val worker = next.launcherUrl != settings.launcherUrl || next.launcherToken != settings.launcherToken
                         settings = next
                         next.save(prefs)
+                        if (worker) { LauncherDigest.reset(); lifecycleScope.launch { LauncherDigest.afterRefresh(this@MainActivity) } }
                         if(photoChanged && next.feedPhotos && next.imageTraffic==ImageTraffic.NORMAL)
                             com.premiumnews.dashboard.network.PhotoWorker.enqueue(this,next.imageTraffic)
                         if(startAi) RefreshScheduler.ai(this)
@@ -1072,6 +1076,11 @@ private fun SettingsScreen(
                 Seg(listOf("Русский","English"),if(a.aiLanguage=="ru")0 else 1){onSettings(a.copy(aiLanguage=if(it==0)"ru" else "en"))}
                 PremiumButton(text="Создать недостающие резюме",enabled=status>=0 && !a.localOnly && Budget.left()>0,onClick={RefreshScheduler.ai(ctx); Toast.makeText(ctx,"Задание добавлено",Toast.LENGTH_SHORT).show()})
             }
+            // Без лаунчера этой настройки нет.
+            if(a.launcherUrl.isNotBlank() || proxyPrefs.getLong(LAUNCHER_SEEN,0L)>0L){
+                Choice("Worker для лаунчера",if(LauncherDigest.on(a))"Включён" else "Подключить"){dialog="Worker для лаунчера"}
+                Hint("Готовит пересказы статей для страницы новостей лаунчера. На ленту и резюме здесь не влияет.")
+            }
         }}
         }
         else -> {
@@ -1086,7 +1095,8 @@ private fun SettingsScreen(
         }
         }
     }}
-    if(dialog.isNotEmpty()){
+    if(dialog=="Worker для лаунчера") LauncherWorkerDialog(a,onSettings){dialog=""}
+    else if(dialog.isNotEmpty()){
         var entry by remember(dialog){mutableStateOf(when(dialog){"Лимит в сутки"->a.dailyMb.toString();"Фильтр уведомлений"->a.keywords;else->a.aiEndpoint})}
         var header by remember(dialog){mutableStateOf(a.extraName)}
         var headerValue by remember(dialog){mutableStateOf(a.extraValue)}
@@ -1196,6 +1206,35 @@ private fun SettingsScreen(
             };dialog=""
         }){Text(if(dialog=="Очистить кэш")"Удалить" else "Сохранить")}},dismissButton={TextButton(onClick={dialog=""}){Text("Отмена")}})
     }
+}
+@Composable private fun LauncherWorkerDialog(a:AppSettings,onSettings:(AppSettings)->Unit,close:()->Unit){
+    var url by remember{mutableStateOf(a.launcherUrl)}
+    var token by remember{mutableStateOf(a.launcherToken)}
+    var msg by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
+    val wrong=if(url.isBlank())"" else if(Cloud.gateway(url))"Нужен адрес Worker, а не AI Gateway" else runCatching{Cloud.target(url)}.exceptionOrNull()?.message.orEmpty()
+    val filled=url.isNotBlank() && token.isNotBlank() && wrong.isEmpty()
+    AlertDialog(onDismissRequest=close,title={Text("Worker для лаунчера")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())){
+            WordField("HTTPS-адрес Worker",url){url=it.trim();msg=""}
+            OutlinedTextField(value=token,onValueChange={token=it.trim();msg=""},label={Text("TOKEN из Cloudflare")},singleLine=true,visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+            if(wrong.isNotEmpty()) Hint(wrong)
+            Hint("Прокси для самой программы настраивается отдельно и не меняется.")
+            TextButton(enabled=!busy && filled && !a.localOnly,onClick={
+                busy=true;msg="Проверка…"
+                scope.launch {
+                    val answer=withContext(Dispatchers.IO){runCatching{Cloud.call(url,token,"ping")}.getOrElse{e->
+                        e.message?.takeIf{it.startsWith("HTTP ")} ?: "Нет ответа. Проверьте адрес и сеть"}}
+                    busy=false
+                    msg=if(answer.startsWith("HTTP 2") && !answer.contains("для лаунчера")) "Worker отвечает, но в нём старый код. Вставьте новый." else answer
+                }
+            }){Text("Проверить")}
+            if(a.launcherUrl.isNotBlank()) TextButton(onClick={onSettings(a.copy(launcherUrl="",launcherToken=""));close()}){Text("Отключить",color=Color(0xFFFF5353))}
+            if(msg.isNotEmpty()) Text(msg)
+        }
+    },confirmButton={TextButton(enabled=filled && !busy,onClick={onSettings(a.copy(launcherUrl=url,launcherToken=token));close()}){Text("Сохранить")}},
+        dismissButton={TextButton(onClick=close){Text("Отмена")}})
 }
 @Composable private fun Panel(title:String,content:@Composable ColumnScope.()->Unit){
     val c=PremiumTheme.colors

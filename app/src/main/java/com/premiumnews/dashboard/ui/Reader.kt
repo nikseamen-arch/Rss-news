@@ -67,6 +67,8 @@ class ReaderState {
     var article by mutableStateOf(Articles.ResultText("", "Текст из RSS"))
     var loading by mutableStateOf(false)
     var request by mutableIntStateOf(0)
+    /** Своя надпись кнопки полного текста: в окне лаунчера показан пересказ. */
+    var fullLabel by mutableStateOf<String?>(null)
 }
 
 class ReaderActions(
@@ -100,7 +102,7 @@ private fun ReaderText(item: NewsItem, opt: AppSettings, state: ReaderState, act
     )
     if (article.status != "Текст статьи" || (opt.depth == 1 && state.request == 0))
         PremiumButton(
-            text = if (Cloud.gateway(opt.aiEndpoint)) "Загрузить с сайта" else "Загрузить полностью",
+            text = state.fullLabel ?: if (Cloud.gateway(opt.aiEndpoint)) "Загрузить с сайта" else "Загрузить полностью",
             enabled = !state.loading, selected = true, onClick = { state.request++ },
         )
     if (opt.aiEnabled && item.aiSummary.isNotBlank())

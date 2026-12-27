@@ -19,6 +19,7 @@ class NewsRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
         val repository = NewsRepository(applicationContext)
         val prefs = applicationContext.getSharedPreferences("premium_ui", Context.MODE_PRIVATE)
+        com.premiumnews.dashboard.feed.LauncherDigest.refreshing = true
         try {
             repository.refresh(prefs.getInt("keep_news", 200))
             com.premiumnews.dashboard.network.Articles.schedule(applicationContext)
@@ -26,7 +27,9 @@ class NewsRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
         } catch (_: Exception) {
             WidgetUpdater.updateAll(applicationContext)
             return Result.retry()
-        }
+        } finally { com.premiumnews.dashboard.feed.LauncherDigest.refreshing = false }
+        try { com.premiumnews.dashboard.feed.LauncherDigest.afterRefresh(applicationContext) }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { }
         try {
             WidgetUpdater.updateAll(applicationContext)
             var notified = false

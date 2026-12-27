@@ -127,6 +127,22 @@ object Articles {
             return fallback("Доступен только текст RSS")
         }
     }
+    /** Полный текст по кнопке в лаунчере: через его Worker, а если тот не смог — как обычная ручная загрузка. */
+    suspend fun forLauncher(c:Context,item:NewsItem):ResultText = withContext(Dispatchers.IO) {
+        perArticle.computeIfAbsent(item.id) { Mutex() }.withLock {
+            stored(c,item.id)?.let { return@withLock ResultText(it,"Текст статьи") }
+            val opt=settings(c)
+            if(opt.launcherUrl.isBlank() || opt.launcherToken.isBlank() || !RefreshScheduler.allowed(c)) return@withLock null
+            try {
+                val text=Cloud.call(opt.launcherUrl,opt.launcherToken,"full",item.link)
+                memory.put(item.id,text)
+                save(c,item.id,text)
+                ResultText(text,"Текст статьи")
+            } catch(e:CancellationException){throw e} catch(e:Exception){
+                if(noConnection(e)) ResultText(item.description,"Нет связи · текст из RSS",true) else null
+            }
+        } ?: read(c,item,manual=true)
+    }
     private suspend fun save(c:Context,key:String,text:String) = disk.withLock {
         // Настройку читаем под замком: её могли выключить, пока шла загрузка.
         val opt=settings(c)

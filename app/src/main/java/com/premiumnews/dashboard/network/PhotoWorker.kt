@@ -10,7 +10,7 @@ class PhotoWorker(context:Context, params:WorkerParameters):CoroutineWorker(cont
         val c=applicationContext
         val cfg=AppSettings.load(c.getSharedPreferences("premium_ui",0))
         val ids=inputData.getStringArray("ids")?.toSet()
-        if(!cfg.prepareImages || cfg.imageTraffic.key!=inputData.getString("mode") || (if(ids==null) !cfg.feedPhotos else !cfg.widgetPhotos)) return Result.success()
+        if(!cfg.prepareImages || cfg.imageTraffic.key!=inputData.getString("mode") || (if(ids==null) !cfg.feedPhotos else !cfg.widgetPhotos && !inputData.getBoolean("launcher",false))) return Result.success()
         val news=NewsDatabase.get(c).newsDao().latestEnabled(500)
         val items=if(ids==null) news.forFeed("Все",cfg) else news.filter{it.id in ids}
         val cache=ThumbnailCache(c)
@@ -23,9 +23,9 @@ class PhotoWorker(context:Context, params:WorkerParameters):CoroutineWorker(cont
         return Result.success()
     }
     companion object {
-        fun enqueue(c:Context,mode:ImageTraffic,items:List<NewsItem>?=null){
+        fun enqueue(c:Context,mode:ImageTraffic,items:List<NewsItem>?=null,launcher:Boolean=false){
             if(!mode.allowsImages)return
-            val data=Data.Builder().putString("mode",mode.key)
+            val data=Data.Builder().putString("mode",mode.key).putBoolean("launcher",launcher)
             if(items!=null)data.putStringArray("ids",items.take(40).map{it.id}.toTypedArray())
             val task=OneTimeWorkRequestBuilder<PhotoWorker>().setInputData(data.build()).build()
             WorkManager.getInstance(c).enqueueUniqueWork("photos-"+mode.key+"-"+(items?.hashCode()?:0),ExistingWorkPolicy.KEEP,task)

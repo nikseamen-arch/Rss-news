@@ -14,7 +14,6 @@ import com.premiumnews.dashboard.data.AppSettings
 import com.premiumnews.dashboard.data.LAUNCHER_SEEN
 import com.premiumnews.dashboard.data.NewsCategories
 import com.premiumnews.dashboard.data.NewsDatabase
-import com.premiumnews.dashboard.data.forFeed
 import com.premiumnews.dashboard.network.Articles
 import com.premiumnews.dashboard.network.Budget
 import com.premiumnews.dashboard.network.ThumbnailCache
@@ -48,13 +47,14 @@ class FeedProvider : ContentProvider() {
                     val prefs = app.getSharedPreferences("premium_ui", 0)
                     val settings = AppSettings.load(prefs)
                     prefs.edit().putLong(LAUNCHER_SEEN, System.currentTimeMillis()).apply()
-                    val items = runBlocking { NewsDatabase.get(app).newsDao().latestEnabled(200) }
-                    putString("json", feedJson(items.forFeed("Все", settings)))
+                    val items = runBlocking { LauncherDigest.page(app, settings) }
+                    val queued = LauncherDigest.prepare(app, items, settings)
+                    putString("json", feedJson(items, LauncherDigest.state(app, items, settings, queued)) { if (LauncherDigest.on(settings)) LauncherDigest.find(app, it.id) else null })
                 }
                 // Обновление только по кнопке и с учётом лимита трафика и «только Wi-Fi».
                 "refresh" -> Bundle().apply {
                     val allowed = RefreshScheduler.allowed(app)
-                    if (allowed) RefreshScheduler.now(app)
+                    if (allowed) { LauncherDigest.reset(); RefreshScheduler.now(app) }
                     putBoolean("started", allowed)
                 }
                 // Одна новость целиком для окна в лаунчере. Текст берётся по настройке «Предзагрузка новостей», с теми же
@@ -65,10 +65,30 @@ class FeedProvider : ContentProvider() {
                         val item = arg?.let { dao.find(it) } ?: return@runBlocking
                         dao.markRead(item.id)
                         Budget.init(app)
+                        // С Worker для лаунчера: один пересказ вместо резюме и строки RSS.
+                        if (LauncherDigest.on(AppSettings.load(app.getSharedPreferences("premium_ui", 0)))) {
+                            val digest = LauncherDigest.make(app, item) ?: Digest(item.description.ifBlank { item.title }, "rss")
+                            putString("text", digest.text)
+                            putString("status", digest.label)
+                            putString("summary", "")
+                            putString("digestType", digest.type)
+                            return@runBlocking
+                        }
                         val read = Articles.read(app, item)
                         putString("text", read.text.take(100_000))
                         putString("status", read.status)
                         putString("summary", item.aiSummary)
+                    }
+                }
+                // Полный текст по кнопке «Читать статью».
+                "text" -> Bundle().apply {
+                    runBlocking {
+                        val item = arg?.let { NewsDatabase.get(app).newsDao().find(it) } ?: return@runBlocking
+                        Budget.init(app)
+                        val read = Articles.forLauncher(app, item)
+                        putString("text", read.text.take(100_000))
+                        putString("status", read.status)
+                        putBoolean("full", read.status == "Текст статьи")
                     }
                 }
                 // Подключение к AI для «Умных папок» лаунчера; только той же подписи (checkCaller).

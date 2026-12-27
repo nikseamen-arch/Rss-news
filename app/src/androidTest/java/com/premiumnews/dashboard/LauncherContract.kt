@@ -83,6 +83,38 @@ class LauncherContract {
         prefs.edit().putBoolean("localOnly", false).commit()
     }
 
+    @Test fun digestForLauncherOnly() = runBlocking {
+        val ready = story(1); val refused = story(2)
+        dao.updateSummary(ready.id, "Резюме программы")
+        // Офлайн: в сеть тест не ходит.
+        prefs.edit().putString("launcher_url", "https://test.workers.dev").putString("launcher_token", "demo").putBoolean("localOnly", true).commit()
+        try {
+            File(ctx.filesDir, "launcher").apply { mkdirs() }.resolve(ready.id).writeText("ai\nПересказ\nв две строки")
+            com.premiumnews.dashboard.network.Attempts(ctx, "launcher_refused", 86_400_000L).add(refused.id)
+            val root = JSONObject(ctx.contentResolver.call(feed, "feed", null, null)!!.getString("json")!!)
+            val state = root.getJSONObject("state")
+            assertTrue(state.getBoolean("digest"))
+            assertEquals(3, state.getInt("total")); assertEquals(2, state.getInt("ready"))
+            assertEquals("offline", state.getString("problem")); assertFalse(state.getBoolean("busy"))
+            assertEquals("Пересказ\nв две строки", root.getJSONArray("items").getJSONObject(0).getString("digest"))
+            assertFalse(root.getJSONArray("items").getJSONObject(1).has("digest"))
+            val answer = ctx.contentResolver.call(feed, "article", ready.id, null)!!
+            assertEquals("Пересказ\nв две строки", answer.getString("text"))
+            assertEquals("", answer.getString("summary")); assertEquals("ai", answer.getString("digestType"))
+            assertEquals("rss", ctx.contentResolver.call(feed, "article", refused.id, null)!!.getString("digestType"))
+            assertFalse(ctx.contentResolver.call(feed, "text", ready.id, null)!!.getBoolean("full"))
+            File(ctx.filesDir, "articles").apply { mkdirs() }.resolve(ready.id).writeText("Вся статья")
+            val full = ctx.contentResolver.call(feed, "text", ready.id, null)!!
+            assertTrue(full.getBoolean("full")); assertEquals("Вся статья", full.getString("text"))
+            // Сама программа видит своё резюме и описание из ленты.
+            assertEquals("Резюме программы", dao.find(ready.id)!!.aiSummary)
+            assertEquals("Описание 1", dao.find(ready.id)!!.description)
+        } finally {
+            prefs.edit().remove("launcher_url").remove("launcher_token").putBoolean("localOnly", false).commit()
+            File(ctx.filesDir, "launcher").deleteRecursively(); File(ctx.filesDir, "articles").deleteRecursively()
+        }
+    }
+
     @Test fun bothStoryWindowsOpen() {
         for (name in listOf("LauncherReaderActivity", "MainActivity")) {
             val intent = Intent().setClassName(ctx.packageName, "com.premiumnews.dashboard.$name")

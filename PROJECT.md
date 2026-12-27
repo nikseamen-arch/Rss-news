@@ -14,8 +14,8 @@ Android RSS-ридер и четыре виджета для Samsung One UI / AM
 
 | Параметр | Значение |
 |---|---|
-| Версия | 1.11.1 |
-| versionCode | 25 |
+| Версия | 1.12.0 |
+| versionCode | 26 |
 | applicationId | com.premiumnews.reader |
 | namespace | com.premiumnews.dashboard |
 | minSdk / targetSdk / compileSdk | 35 / 35 / 35 (Android 15+) |
@@ -119,3 +119,5 @@ Release в текущем Gradle-файле не имеет signingConfig, по�
 1.11.0: метод `article` в FeedProvider отдаёт лаунчеру текст и резюме; в отличие от остальных методов может идти в сеть по настройкам чтения.
 
 1.11.1: `Articles` держит замок на каждую статью (`perArticle`), дисковый замок `disk` только на запись и очистку. `launcher_seen_at` в `premium_ui` — когда лаунчер последний раз читал ленту; нужен для загрузки фото его страницы. Всё, чем пользуется лаунчер, проверяет androidTest `LauncherContract`; при изменении канала сверяться с `home/NewsPage.kt`, `home/ArticlePage.kt` и `settings/SmartFolders.kt` в My-launcher.
+
+1.12.0: `feed/LauncherDigest.kt` — пересказы для лаунчера (файлы `filesDir/launcher/<id>`: первая строка тип `ai|excerpt|short`, дальше текст). Настройки `launcher_url`, `launcher_token` (в копию не попадают), отдельно от `ai_endpoint`. В канале: `feed` → `state` и поля `digest`, `digestType`; `article` с включённым Worker отдаёт пересказ вместо текста и пустой `summary`; `text` — полный текст. Worker: `kind=digest` в cloudflare/worker.mjs, проверка .github/workflows/worker.yml.

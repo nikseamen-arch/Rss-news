@@ -43,6 +43,8 @@ data class AppSettings(
     val newestFirst: Boolean = true,
     val customCategories: Set<String> = emptySet(),
     val unsubscribed: Set<String> = emptySet(),
+    /** Отдельный Worker, который готовит пересказы только для лаунчера. */
+    val launcherUrl: String = "", val launcherToken: String = "",
 ) {
     val feedPhotos get() = imageTraffic.allowsImages && keepImages
     val widgetPhotos get() = imageTraffic.allowsImages && widgetImages
@@ -90,6 +92,7 @@ data class AppSettings(
             .putBoolean("newest_first", newestFirst)
             .putStringSet("custom_categories", customCategories)
             .putStringSet("unsubscribed", unsubscribed)
+            .putString("launcher_url", launcherUrl).putString("launcher_token", launcherToken)
             .also { if(aiEndpoint.isBlank()) it.remove("ai_endpoint").remove("token").remove("extraName").remove("extraValue").remove("aiModel") }
             .apply()
     }
@@ -135,6 +138,7 @@ data class AppSettings(
             newestFirst = prefs.getBoolean("newest_first", true),
             customCategories = prefs.getStringSet("custom_categories", emptySet()).orEmpty(),
             unsubscribed = prefs.getStringSet("unsubscribed", emptySet()).orEmpty(),
+            launcherUrl = prefs.getString("launcher_url", "").orEmpty(), launcherToken = prefs.getString("launcher_token", "").orEmpty(),
         )
     }
 }
