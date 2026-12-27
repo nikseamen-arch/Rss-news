@@ -87,6 +87,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.premiumnews.dashboard.data.AppSettings
+import com.premiumnews.dashboard.data.Backup
 import com.premiumnews.dashboard.data.NewsItem
 import com.premiumnews.dashboard.data.NewsRepository
 import com.premiumnews.dashboard.data.RssSource
@@ -134,7 +135,6 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private lateinit var repository: NewsRepository
     private var pendingOpml = ""
-    private var pendingBackup = ""
     private var afterRestore: () -> Unit = {}
     private var opmlMessage by mutableStateOf("")
     private var openNewsId by mutableStateOf<String?>(null)
@@ -174,11 +174,14 @@ class MainActivity : ComponentActivity() {
         if (uri == null) return@registerForActivityResult
         lifecycleScope.launch {
             try {
-                // Процесс мог быть перезапущен, пока открыт выбор файла.
-                val body = pendingBackup.ifEmpty { repository.backup() }
-                withContext(Dispatchers.IO) { contentResolver.openOutputStream(uri, "wt")?.use { it.write(body.toByteArray()) } ?: error("Файл недоступен") }
+                val body = repository.backup()
+                // Такую копию приложение само не примет обратно.
+                if (body.size > Backup.MAX_BYTES) throw FeedFailure("Копия больше 20 МБ. Уберите часть избранного и повторите")
+                withContext(Dispatchers.IO) { contentResolver.openOutputStream(uri, "wt")?.use { it.write(body) } ?: error("Файл недоступен") }
                 toast("Копия сохранена")
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { toast("Не удалось сохранить копию") }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                toast((e as? FeedFailure)?.message ?: "Не удалось сохранить копию")
+            }
         }
     }
     private val importBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -187,8 +190,8 @@ class MainActivity : ComponentActivity() {
             try {
                 val raw = withContext(Dispatchers.IO) {
                     val stream = contentResolver.openInputStream(uri) ?: error("Файл недоступен")
-                    val bytes = stream.use { it.readNBytes(20 * 1024 * 1024 + 1) }
-                    if (bytes.size > 20 * 1024 * 1024) throw FeedFailure("Файл слишком большой")
+                    val bytes = stream.use { it.readNBytes(Backup.MAX_BYTES + 1) }
+                    if (bytes.size > Backup.MAX_BYTES) throw FeedFailure("Файл слишком большой")
                     bytes.toString(Charsets.UTF_8)
                 }
                 val data = repository.restore(raw)
@@ -242,10 +245,10 @@ class MainActivity : ComponentActivity() {
                         val changed = next.localOnly!=settings.localOnly || next.aiEndpoint!=settings.aiEndpoint || next.token!=settings.token || next.depth != settings.depth || next.fullWifi != settings.fullWifi || next.offline != settings.offline || next.wifiOnly != settings.wifiOnly
                         val clearArticles = settings.offline && !next.offline
                         val startAi=next.aiEnabled && !settings.aiEnabled
-                        val photoChanged=next.imageTraffic!=settings.imageTraffic || next.prepareImages!=settings.prepareImages || next.wifiOnly!=settings.wifiOnly || next.localOnly!=settings.localOnly
+                        val photoChanged=next.imageTraffic!=settings.imageTraffic || next.feedPhotos!=settings.feedPhotos || next.wifiOnly!=settings.wifiOnly || next.localOnly!=settings.localOnly
                         settings = next
                         next.save(prefs)
-                        if(photoChanged && next.prepareImages && next.imageTraffic==ImageTraffic.NORMAL)
+                        if(photoChanged && next.feedPhotos && next.imageTraffic==ImageTraffic.NORMAL)
                             com.premiumnews.dashboard.network.PhotoWorker.enqueue(this,next.imageTraffic)
                         if(startAi) RefreshScheduler.ai(this)
                         if (changed) lifecycleScope.launch {
@@ -265,12 +268,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onImport = { importOpml.launch(arrayOf("*/*")) },
                     onNotice = { opmlMessage = it },
-                    onBackup = {
-                        lifecycleScope.launch {
-                            pendingBackup = repository.backup()
-                            exportBackup.launch("premium-news-backup.json")
-                        }
-                    },
+                    onBackup = { exportBackup.launch("premium-news-backup.json") },
                     onRestore = {
                         afterRestore = {
                             theme = PremiumThemeId.from(prefs.getString("theme", null))

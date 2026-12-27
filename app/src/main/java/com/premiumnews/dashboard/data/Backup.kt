@@ -2,11 +2,13 @@ package com.premiumnews.dashboard.data
 
 import android.content.SharedPreferences
 import com.premiumnews.dashboard.domain.FeedFailure
+import com.premiumnews.dashboard.domain.newsId
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Источники, избранное и настройки одним файлом. Адрес и токен прокси в копию не попадают. */
 object Backup {
+    const val MAX_BYTES = 20 * 1024 * 1024
     class Content(val sources: List<RssSource>, val news: List<NewsItem>, val settings: Map<String, Any>)
 
     private val flags = listOf("limitOn", "localOnly", "homeSearch", "homeCategories", "homeSummary", "home_text", "fullReader", "animations",
@@ -43,7 +45,7 @@ object Backup {
                     it.optBoolean("builtIn"), it.optBoolean("favorite"), it.optInt("sortOrder"))
             },
             news = root.getJSONArray("news").objects().filter { it.getString("link").startsWith("https://") }.map {
-                NewsItem(id = it.getString("id"), title = it.getString("title"), description = it.optString("description"), link = it.getString("link"),
+                NewsItem(id = newsId(it.getString("link")), title = it.getString("title"), description = it.optString("description"), link = it.getString("link"),
                     source = it.optString("source"), category = it.optString("category"), imageUrl = it.optString("imageUrl"),
                     publishedAt = it.getLong("publishedAt"), saved = it.optBoolean("saved"), read = it.optBoolean("read"),
                     aiSummary = it.optString("aiSummary"), summarySaved = it.optBoolean("summarySaved"), sourceUrl = it.optString("sourceUrl"))

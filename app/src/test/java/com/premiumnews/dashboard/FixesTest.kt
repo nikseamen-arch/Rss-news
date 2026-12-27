@@ -4,6 +4,8 @@ import com.premiumnews.dashboard.data.*
 import com.premiumnews.dashboard.domain.FeedFailure
 import com.premiumnews.dashboard.domain.RssParser
 import com.premiumnews.dashboard.domain.Xml
+import com.premiumnews.dashboard.domain.newsId
+import com.premiumnews.dashboard.widget.forWidget
 import com.premiumnews.dashboard.network.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -72,6 +74,45 @@ class FixesTest {
         assertEquals("07:00", clock(time, ZoneOffset.UTC, LocalDate.of(2026, 12, 24)))
         assertTrue(clock(time, ZoneOffset.UTC, LocalDate.of(2026, 12, 25)).startsWith("24 "))
     }
+    @Test fun backupIdNeverComesFromFile() {
+        val raw = """{"app":"Premium News","format":1,"settings":{},"sources":[],"news":[{"id":"../shared_prefs/premium_ui.xml","title":"A","link":"https://example.com/a","publishedAt":1}]}"""
+        assertEquals(newsId("https://example.com/a"), Backup.parse(raw).news.single().id)
+        assertEquals(newsId("https://example.com/a"), one("<title>A</title><link>https://example.com/a</link>").id)
+        val dir = java.io.File("articles")
+        assertNull(Articles.file(dir, "../shared_prefs/premium_ui.xml"))
+        assertNull(Articles.file(dir, "pending"))
+        assertEquals(newsId("x"), Articles.file(dir, newsId("x"))?.name)
+        assertNotNull(Articles.file(dir, newsId("x") + "-medium"))
+    }
+    @Test fun restoreKeepsLocalSummary() {
+        val old = NewsItem("1", "A", "", "https://example.com/a", "S", "Мир", publishedAt = 1, read = true, aiSummary = "Местное", summarySaved = true)
+        val copy = old.copy(read = false, aiSummary = "", summarySaved = false, saved = true)
+        assertEquals(old.copy(saved = true), mergeRestored(copy, old))
+        assertEquals("Местное", mergeRestored(copy.copy(aiSummary = "Из копии"), old).aiSummary)
+        assertEquals("Из копии", mergeRestored(copy.copy(aiSummary = "Из копии"), old.copy(summarySaved = false)).aiSummary)
+        assertEquals("Местное", mergeRestored(copy, old.copy(summarySaved = false)).aiSummary)
+        assertEquals(copy, mergeRestored(copy, null))
+    }
+    @Test fun widgetFiltersSourceBeforeDuplicates() {
+        val a = NewsItem("1", "Один заголовок", "", "https://a.com/1", "A", "Мир", publishedAt = 2, sourceUrl = "https://a.com/rss")
+        val b = a.copy(id = "2", link = "https://b.com/1", source = "B", publishedAt = 1, sourceUrl = "https://b.com/rss")
+        for (list in listOf(listOf(a, b), listOf(b, a))) {
+            assertEquals(listOf(b), list.forWidget("Все", b.sourceUrl, AppSettings()))
+            assertEquals(1, list.forWidget("Все", "", AppSettings()).size)
+        }
+    }
+    @Test fun launcherPhotosOnlyWhileItIsUsed() {
+        val now = 1_798_095_600_000L
+        assertFalse(launcherActive(0L, now))
+        assertTrue(launcherActive(now - 86_400_000L, now))
+        assertFalse(launcherActive(now - 4 * 86_400_000L, now))
+    }
+    @Test fun busyModelDoesNotPauseProxy() {
+        val prefs = MemoryPrefs()
+        val cfg = AppSettings(aiEndpoint = "https://test.workers.dev", token = "demo").also { it.save(prefs) }
+        runCatching { ProxyState.track(prefs, cfg) { throw AiBusy() } }
+        assertEquals(1, prefs.getInt("proxyResult", 0))
+    }
     @Test fun urgentOnlyByWords() {
         val item = NewsItem("1", "Срочно: порт закрыт", "", "https://example.com", "S", "Мир", publishedAt = 1)
         assertTrue(item.urgent(AppSettings()))
@@ -83,7 +124,7 @@ class FixesTest {
         val settings = AppSettings(dailyMb = 40, homeText = true, readerSize = 22, unsubscribed = setOf("Спорт"), aiEnabled = true,
             aiEndpoint = "https://secret-host.workers.dev", token = "secret-token", extraName = "X-Key", extraValue = "secret-value")
         settings.save(prefs)
-        val news = NewsItem("1", "Заголовок", "Текст", "https://example.com/1", "S", "Мир", publishedAt = 5, saved = true, aiSummary = "Суть")
+        val news = NewsItem(newsId("https://example.com/1"), "Заголовок", "Текст", "https://example.com/1", "S", "Мир", publishedAt = 5, saved = true, aiSummary = "Суть")
         val raw = Backup.export(prefs, listOf(source.copy(enabled = false)), listOf(news))
         assertFalse(raw.contains("secret"))
         val data = Backup.parse(raw)

@@ -48,8 +48,8 @@ class NewsRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
         val breaking = candidates.firstOrNull { keys.isNotEmpty() || it.title.contains("срочно", true) || it.title.contains("breaking", true) }
         val item = (if (settings.notifyBreaking) breaking else null) ?: (if (settings.notifyTop) candidates.firstOrNull() else null) ?: return false
         if (prefs.getString("last_notified_id", null) == item.id) return false
+        if (!NewsNotification.show(applicationContext, item, prefs)) return false
         prefs.edit().putString("last_notified_id", item.id).putString(NewsNotification.PENDING, item.id).apply()
-        NewsNotification.show(applicationContext, item, prefs)
         return true
     }
 

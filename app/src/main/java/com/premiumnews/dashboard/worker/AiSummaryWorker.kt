@@ -1,6 +1,7 @@
 package com.premiumnews.dashboard.worker
 
 import android.content.Context
+import com.premiumnews.dashboard.network.AiBusy
 import com.premiumnews.dashboard.network.ArticleRefused
 import com.premiumnews.dashboard.network.Attempts
 import com.premiumnews.dashboard.network.ProxyState
@@ -27,22 +28,29 @@ class AiSummaryWorker(context: Context, params: WorkerParameters) : CoroutineWor
             if(token.isBlank()) return Result.failure()
             if(!ProxyState.allowed(prefs)) return Result.success()
             val refused=Attempts(applicationContext,"ai_refused",86_400_000L)
+            val busy=Attempts(applicationContext,"ai_busy",3_600_000L)
+            var failures=0
             // Резюме нужны только новостям, которые видны в ленте.
             // Новость из уведомления идёт первой, пока уведомление не смахнули.
             val pending=prefs.getString(NewsNotification.PENDING,null)?.takeIf { NewsNotification.visible(applicationContext,it) }?.let { dao.find(it) }
             val queue=(listOfNotNull(pending)+dao.latestEnabled(200).forFeed("Все",opt.copy(newestFirst=true)))
-                .distinctBy { it.id }.filter { it.aiSummary.isBlank() && !refused.recent(it.id) }.take(8)
+                .distinctBy { it.id }.filter { it.aiSummary.isBlank() && !refused.recent(it.id) && !busy.recent(it.id) }.take(8)
             for(item in queue) {
                 try {
                     if(prefs.getString("ai_endpoint","")!=endpoint || !prefs.getBoolean("ai_enabled",false) || !RefreshScheduler.allowed(applicationContext)) break
                     val summary = ProxyState.track(prefs,opt){com.premiumnews.dashboard.network.Cloud.call(endpoint,token,"summary",item.link,prefs.getString("ai_language","ru").orEmpty(),prefs.getBoolean("ai_long",false),opt.extraName,opt.extraValue,opt.aiModel,item.title+"\n"+item.description)}
+                    failures = 0
                     if (!ProxyState.same(opt,com.premiumnews.dashboard.data.AppSettings.load(prefs))) break
                     if (summary.isNotBlank()) {
                         dao.updateSummary(item.id, summary)
                         if (item.id == pending?.id && NewsNotification.visible(applicationContext, item.id))
                             NewsNotification.show(applicationContext, item.copy(aiSummary = summary), prefs)
                     }
-                } catch (e: CancellationException) { throw e } catch (e: ArticleRefused) {
+                } catch (e: CancellationException) { throw e } catch (e: AiBusy) {
+                    // Модель не ответила: эту новость повторим через час. Два сбоя подряд — остальные не трогаем.
+                    busy.add(item.id)
+                    if (++failures == 2) break
+                } catch (e: ArticleRefused) {
                     refused.add(item.id)
                 } catch (e: Exception) {
                     if (noConnection(e)) return Result.retry()

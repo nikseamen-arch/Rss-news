@@ -56,7 +56,9 @@ class NewsRepository(context: Context) {
         dao.upsertSource(RssSource(clean, title.trim(), category.trim().ifBlank { "Общее" }, sortOrder = dao.sourceCount()))
         return true
     }
+    private fun networkAllowed() = com.premiumnews.dashboard.worker.RefreshScheduler.allowed(appContext)
     suspend fun check(url: String, title: String, category: String): Int {
+        if (!networkAllowed()) throw FeedFailure("Сеть недоступна по настройкам: «Только по Wi-Fi», офлайн или лимит")
         return withContext(Dispatchers.IO) { parser.fetch(RssSource(url.trim(), title.ifBlank { "Проверка" }, category.ifBlank { "Общее" })).size }
     }
     suspend fun setEnabled(url: String, enabled: Boolean) = dao.setEnabled(url, enabled)
@@ -82,8 +84,10 @@ class NewsRepository(context: Context) {
         }
     }
     suspend fun removeSource(source: RssSource) {
-        dao.deleteSource(source)
-        dao.deleteUnsavedBySource(source.url, source.title)
+        db.withTransaction {
+            dao.deleteSource(source)
+            dao.deleteUnsavedBySource(source.url, source.title)
+        }
     }
     suspend fun importFeeds(feeds: List<OpmlFeed>) {
         feeds.forEach { feed ->
@@ -100,17 +104,25 @@ class NewsRepository(context: Context) {
         var successes = 0
         prefs.edit().putLong("last_attempt_at", System.currentTimeMillis()).apply()
         val needImage = mutableListOf<Pair<String, String>>()
-        dao.enabledSources().forEach { source ->
+        var blocked = false
+        for (source in dao.enabledSources()) {
+            // Wi-Fi мог пропасть, а лимит закончиться во время обновления.
+            if (!networkAllowed()) { blocked = true; break }
             load(source, needImage)?.let { successes++; total += it }
         }
         if (successes > 0) prefs.edit().putLong("last_refresh_at", System.currentTimeMillis()).apply()
-        else if (dao.enabledSources().isNotEmpty()) throw FeedFailure("Все источники недоступны")
+        else if (!blocked && dao.enabledSources().isNotEmpty()) throw FeedFailure("Все источники недоступны")
         if (AppSettings.load(prefs).lookUpCovers && AppSettings.load(prefs).aiEndpoint.isBlank()) fillPreviews(needImage)
         dao.prune(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
         dao.trimTo(keepNews.coerceIn(20, 500))
         val settings = AppSettings.load(prefs)
-        if (settings.prepareImages && settings.imageTraffic == ImageTraffic.NORMAL)
-            com.premiumnews.dashboard.network.PhotoWorker.enqueue(appContext, settings.imageTraffic)
+        // Без фото в приложении виджеты сами просят свои фото, а лаунчеру нужны только новости его страницы.
+        if (settings.imageTraffic == ImageTraffic.NORMAL) {
+            if (settings.feedPhotos) com.premiumnews.dashboard.network.PhotoWorker.enqueue(appContext, settings.imageTraffic)
+            else if (settings.widgetPhotos && launcherActive(prefs.getLong(LAUNCHER_SEEN, 0L), System.currentTimeMillis()))
+                com.premiumnews.dashboard.network.PhotoWorker.enqueue(appContext, settings.imageTraffic,
+                    dao.latestEnabled(200).forFeed("Все", settings).take(com.premiumnews.dashboard.feed.FEED_LIMIT))
+        }
         total
     }
 
@@ -125,7 +137,10 @@ class NewsRepository(context: Context) {
             val now = System.currentTimeMillis()
             try {
                 val items = withContext(Dispatchers.IO) { parser.fetch(source, AppSettings.load(prefs).imageTraffic, AppSettings.load(prefs).depth) }
-                db.withTransaction { items.forEach { incoming ->
+                db.withTransaction {
+                    // Пока шла загрузка, источник могли удалить или переименовать.
+                    val actual = dao.findSource(source.url) ?: return@withTransaction
+                    items.map { it.copy(source = actual.title, category = actual.category) }.forEach { incoming ->
                     val old = dao.find(incoming.id)
                     val published = publishedOr(incoming.publishedAt, old?.publishedAt, now)
                     val image = incoming.imageUrl.ifBlank { old?.imageUrl.orEmpty() }
@@ -162,7 +177,7 @@ class NewsRepository(context: Context) {
             coroutineScope {
                 picks.map { (id, link) ->
                     async(Dispatchers.IO) {
-                        if (!AppSettings.load(prefs).lookUpCovers) return@async
+                        if (!AppSettings.load(prefs).lookUpCovers || !networkAllowed()) return@async
                         val url = try { parser.previewImage(link).orEmpty() } catch (_: java.io.IOException) { return@async }
                         checked.add(id)
                         if (url.isNotBlank()) dao.setImage(id, url)
@@ -172,14 +187,17 @@ class NewsRepository(context: Context) {
         }
     }
 
-    suspend fun backup(): String = Backup.export(prefs, dao.allSources(), dao.keptNews())
+    suspend fun backup(): ByteArray {
+        val sources = dao.allSources()
+        val kept = dao.keptNews()
+        return withContext(Dispatchers.Default) { Backup.export(prefs, sources, kept).toByteArray() }
+    }
     suspend fun restore(raw: String): Backup.Content {
-        val data = Backup.parse(raw)
+        val data = withContext(Dispatchers.Default) { Backup.parse(raw) }
         db.withTransaction {
             data.sources.forEach { dao.upsertSource(it) }
             data.news.forEach { incoming ->
-                val old = dao.find(incoming.id)
-                dao.upsertOne(incoming.copy(saved = incoming.saved || old?.saved == true, summarySaved = incoming.summarySaved || old?.summarySaved == true))
+                dao.upsertOne(mergeRestored(incoming, dao.find(incoming.id)))
             }
         }
         Backup.applySettings(prefs, data.settings)
@@ -194,6 +212,23 @@ class NewsRepository(context: Context) {
     suspend fun saveSummary(id: String, saved: Boolean) = dao.setSummarySaved(id, saved)
     suspend fun markRead(id: String) = dao.markRead(id)
     suspend fun unreadCount() = dao.unreadCount()
+}
+
+/** Когда свой лаунчер последний раз читал ленту. */
+internal const val LAUNCHER_SEEN = "launcher_seen_at"
+internal fun launcherActive(seen: Long, now: Long): Boolean = now - seen in 0L until 3L * 24 * 60 * 60 * 1000
+
+/** Копия дополняет новость на телефоне, но не стирает сохранённое резюме и отметку «прочитано». */
+internal fun mergeRestored(incoming: NewsItem, old: NewsItem?): NewsItem {
+    if (old == null) return incoming
+    val keepLocal = old.aiSummary.isNotBlank() && (old.summarySaved || incoming.aiSummary.isBlank())
+    return incoming.copy(
+        saved = incoming.saved || old.saved,
+        read = incoming.read || old.read,
+        aiSummary = if (keepLocal) old.aiSummary else incoming.aiSummary,
+        summarySaved = incoming.summarySaved || old.summarySaved,
+        imageUrl = incoming.imageUrl.ifBlank { old.imageUrl },
+    )
 }
 
 /** Дата ленты; если её нет или она из будущего, берётся прежняя либо текущая. */

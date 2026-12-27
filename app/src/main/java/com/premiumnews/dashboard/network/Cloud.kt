@@ -8,7 +8,9 @@ import org.json.JSONArray
 import java.io.IOException
 
 /** Прокси работает, но конкретную статью открыть не смог. */
-class ArticleRefused(message:String):IOException(message)
+open class ArticleRefused(message:String):IOException(message)
+/** Статья получена, но модель сейчас не ответила: пауза короткая. */
+class AiBusy:ArticleRefused("AI временно не отвечает")
 
 object Cloud {
     const val modelDefault="workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast"
@@ -89,7 +91,7 @@ object Cloud {
         val gw=gateway(endpoint)
         return SafeNetwork.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).build().newCall(req).execute().use {
             if(!it.isSuccessful) {
-                if(kind!="ping" && refused(it.code,runCatching{it.peekBody(4096).string()}.getOrDefault(""),gw)) throw ArticleRefused("Worker не смог открыть статью")
+                if(kind!="ping" && refused(it.code,runCatching{it.peekBody(4096).string()}.getOrDefault(""),gw)) throw if(kind=="summary" && it.code==502) AiBusy() else ArticleRefused("Worker не смог открыть статью")
                 val detail=runCatching{details(it.peekBody(16384).string(),token,value)}.getOrDefault("")
                 throw IOException(problem(it.code,gw)+if(detail.isBlank()) "" else "\nСервер · $detail")
             }

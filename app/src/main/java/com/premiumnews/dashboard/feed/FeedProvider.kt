@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import com.premiumnews.dashboard.data.AppSettings
+import com.premiumnews.dashboard.data.LAUNCHER_SEEN
 import com.premiumnews.dashboard.data.NewsCategories
 import com.premiumnews.dashboard.data.NewsDatabase
 import com.premiumnews.dashboard.data.forFeed
@@ -44,7 +45,9 @@ class FeedProvider : ContentProvider() {
         try {
             return when (method) {
                 "feed" -> Bundle().apply {
-                    val settings = AppSettings.load(app.getSharedPreferences("premium_ui", 0))
+                    val prefs = app.getSharedPreferences("premium_ui", 0)
+                    val settings = AppSettings.load(prefs)
+                    prefs.edit().putLong(LAUNCHER_SEEN, System.currentTimeMillis()).apply()
                     val items = runBlocking { NewsDatabase.get(app).newsDao().latestEnabled(200) }
                     putString("json", feedJson(items.forFeed("Все", settings)))
                 }

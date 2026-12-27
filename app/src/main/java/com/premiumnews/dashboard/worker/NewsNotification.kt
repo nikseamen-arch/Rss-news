@@ -38,16 +38,18 @@ object NewsNotification {
     fun visible(context: Context, id: String): Boolean =
         context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == id.hashCode() }
 
-    suspend fun show(context: Context, item: NewsItem, prefs: SharedPreferences) {
-        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    /** false: показать нельзя (нет разрешения или канал выключен). */
+    suspend fun show(context: Context, item: NewsItem, prefs: SharedPreferences): Boolean {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val settings = AppSettings.load(prefs)
         val muted = prefs.getBoolean("notify_muted", false)
-        val bitmap = if (settings.widgetPhotos || settings.feedPhotos) withContext(Dispatchers.IO) { ThumbnailCache(context).read(item.imageUrl) } else null
         val manager = context.getSystemService(NotificationManager::class.java)
         val channelId = if (muted) "news_quiet_v2" else "news_sound_v2"
         val channel = NotificationChannel(channelId, if (muted) "Новости без звука" else "Новости", if (muted) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT)
         if (muted) { channel.setSound(null, null); channel.enableVibration(false) }
         manager.createNotificationChannel(channel)
+        if (!manager.areNotificationsEnabled() || manager.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val bitmap = if (settings.widgetPhotos || settings.feedPhotos) withContext(Dispatchers.IO) { ThumbnailCache(context).read(item.imageUrl) } else null
         val open = Intent(context, MainActivity::class.java).putExtra(WidgetUpdater.EXTRA_ID, item.id)
         val summary = if (settings.aiEnabled) item.aiSummary.trim() else ""
         val builder = Notification.Builder(context, channelId)
@@ -61,5 +63,6 @@ object NewsNotification {
             .setContentIntent(PendingIntent.getActivity(context, item.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         if (bitmap != null) builder.setLargeIcon(bitmap)
         manager.notify(item.id.hashCode(), builder.build())
+        return true
     }
 }

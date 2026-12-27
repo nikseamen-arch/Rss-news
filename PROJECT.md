@@ -14,8 +14,8 @@ Android RSS-ридер и четыре виджета для Samsung One UI / AM
 
 | Параметр | Значение |
 |---|---|
-| Версия | 1.7.0 |
-| versionCode | 16 |
+| Версия | 1.11.1 |
+| versionCode | 25 |
 | applicationId | com.premiumnews.reader |
 | namespace | com.premiumnews.dashboard |
 | minSdk / targetSdk / compileSdk | 35 / 35 / 35 (Android 15+) |
@@ -115,3 +115,7 @@ Release в текущем Gradle-файле не имеет signingConfig, по�
 1.9.1: `LauncherReaderActivity` показывает статью окном поверх своего лаунчера (место передаётся в extras window_left/top/right/bottom); лента отдаёт поле read.
 
 1.10.0: метод `ai` в FeedProvider отдаёт настройки AI лаунчеру с той же подписью (проверка checkCaller).
+
+1.11.0: метод `article` в FeedProvider отдаёт лаунчеру текст и резюме; в отличие от остальных методов может идти в сеть по настройкам чтения.
+
+1.11.1: `Articles` держит замок на каждую статью (`perArticle`), дисковый замок `disk` только на запись и очистку. `launcher_seen_at` в `premium_ui` — когда лаунчер последний раз читал ленту; нужен для загрузки фото его страницы. Всё, чем пользуется лаунчер, проверяет androidTest `LauncherContract`; при изменении канала сверяться с `home/NewsPage.kt`, `home/ArticlePage.kt` и `settings/SmartFolders.kt` в My-launcher.

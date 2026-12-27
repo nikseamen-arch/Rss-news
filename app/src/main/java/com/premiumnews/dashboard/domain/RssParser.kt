@@ -118,7 +118,7 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
                         link = resolveHttps(source.url, link)
                         if (title.isBlank() || link.isBlank()) { event = parser.next(); continue }
                         result += NewsItem(
-                            id = sha256(link),
+                            id = newsId(link),
                             title = title.stripHtml().trim(),
                             description = description.stripHtml().take(if(depth==0) 1800 else 100000),
                             link = link,
@@ -240,7 +240,9 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
         return decoded.replace('\u00a0', ' ').replace(Regex("\\s+"), " ")
     }
 
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray())
-        .joinToString("") { "%02x".format(it) }
 }
+
+/** Идентификатор новости. Он же имя файла со статьёй, поэтому всегда считается от ссылки. */
+internal fun newsId(link: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(link.toByteArray())
+    .joinToString("") { "%02x".format(it) }

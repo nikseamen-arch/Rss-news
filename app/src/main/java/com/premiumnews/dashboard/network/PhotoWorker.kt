@@ -10,7 +10,7 @@ class PhotoWorker(context:Context, params:WorkerParameters):CoroutineWorker(cont
         val c=applicationContext
         val cfg=AppSettings.load(c.getSharedPreferences("premium_ui",0))
         val ids=inputData.getStringArray("ids")?.toSet()
-        if(!cfg.prepareImages || cfg.imageTraffic.key!=inputData.getString("mode") || (ids!=null && !cfg.widgetPhotos)) return Result.success()
+        if(!cfg.prepareImages || cfg.imageTraffic.key!=inputData.getString("mode") || (if(ids==null) !cfg.feedPhotos else !cfg.widgetPhotos)) return Result.success()
         val news=NewsDatabase.get(c).newsDao().latestEnabled(500)
         val items=if(ids==null) news.forFeed("Все",cfg) else news.filter{it.id in ids}
         val cache=ThumbnailCache(c)

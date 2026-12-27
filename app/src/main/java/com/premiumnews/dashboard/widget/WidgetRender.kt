@@ -31,6 +31,10 @@ enum class WidgetKind(val layout: Int, val label: String) {
     Dashboard(R.layout.widget_dashboard, "Главное"),
 }
 
+/** Сначала источник, потом повторы заголовков: иначе чужая копия новости вытеснит свою. */
+internal fun List<NewsItem>.forWidget(category: String, source: String, settings: AppSettings): List<NewsItem> =
+    filter { source.isBlank() || it.sourceUrl == source }.forFeed(category, settings.copy(newestFirst = true))
+
 object WidgetUpdater {
     const val EXTRA_ID = "news_id"
     const val ACTION_NEXT = "com.premiumnews.dashboard.WIDGET_NEXT"
@@ -73,7 +77,7 @@ object WidgetUpdater {
             val widgetPrefs = context.getSharedPreferences("widget_instances", Context.MODE_PRIVATE)
             val category = widgetPrefs.getString("category_$id", "Все").orEmpty()
             val source = widgetPrefs.getString("source_$id", "").orEmpty()
-            val stories = all.forFeed(category, settings.copy(newestFirst = true)).filter { source.isBlank() || it.sourceUrl == source }
+            val stories = all.forWidget(category, source, settings)
             fun chrome() = RemoteViews(context.packageName, kind.layout).also { views ->
                 val label = (if (source.isBlank()) kind.label else (all.firstOrNull { it.sourceUrl == source }?.source ?: "RSS")) + if (category != "Все") " · $category" else ""
                 paintChrome(views, palette, label, online, lastRefresh, showTime)
@@ -129,7 +133,7 @@ object WidgetUpdater {
             }
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, font.toFloat())
             manager.updateAppWidget(id, views)
-            if(showImages && settings.imageTraffic==com.premiumnews.dashboard.data.ImageTraffic.SAVER &&
+            if(showImages &&
                 height >= (when(kind){ WidgetKind.Dashboard->0; WidgetKind.Compact->175; else->160 })){
                 stories.firstOrNull()?.let { story->
                     if(story.imageUrl.startsWith("https://") && !ThumbnailCache(context).has(story.imageUrl))

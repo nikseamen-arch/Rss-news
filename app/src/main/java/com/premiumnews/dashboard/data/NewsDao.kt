@@ -25,7 +25,8 @@ interface NewsDao {
     @Query("UPDATE news SET summarySaved = :saved WHERE id = :id") suspend fun setSummarySaved(id: String, saved: Boolean)
     @Query("SELECT COUNT(*) FROM news WHERE read = 0") suspend fun unreadCount(): Int
     @Query("DELETE FROM news WHERE publishedAt < :before AND saved = 0 AND summarySaved = 0") suspend fun prune(before: Long)
-    @Query("DELETE FROM news WHERE saved = 0 AND summarySaved = 0 AND id NOT IN (SELECT id FROM news ORDER BY publishedAt DESC LIMIT :keep)") suspend fun trimTo(keep: Int)
+    /** Отдельно для включённых и отключённых лент, чтобы вторые не вытесняли первые. */
+    @Query("DELETE FROM news WHERE saved = 0 AND summarySaved = 0 AND id NOT IN (SELECT id FROM news WHERE EXISTS (SELECT 1 FROM rss_sources WHERE (rss_sources.url = news.sourceUrl OR (news.sourceUrl = '' AND rss_sources.title = news.source)) AND enabled = 1) ORDER BY publishedAt DESC LIMIT :keep) AND id NOT IN (SELECT id FROM news WHERE NOT EXISTS (SELECT 1 FROM rss_sources WHERE (rss_sources.url = news.sourceUrl OR (news.sourceUrl = '' AND rss_sources.title = news.source)) AND enabled = 1) ORDER BY publishedAt DESC LIMIT :keep)") suspend fun trimTo(keep: Int)
     @Query("DELETE FROM news WHERE (sourceUrl = :url OR (sourceUrl = '' AND source = :title AND (SELECT COUNT(*) FROM rss_sources WHERE title = :title) = 0)) AND saved = 0 AND summarySaved = 0") suspend fun deleteUnsavedBySource(url: String, title: String)
     @Query("DELETE FROM news WHERE saved = 0 AND summarySaved = 0") suspend fun clearCache()
     @Query("UPDATE news SET category = :category WHERE sourceUrl = :url OR (sourceUrl = '' AND source = :source AND (SELECT COUNT(*) FROM rss_sources WHERE title = :source) = 1)") suspend fun setNewsCategory(url: String, source: String, category: String)
