@@ -56,3 +56,35 @@ jobs:
           name: reports
           path: app/build/reports
           if-no-files-found: ignore
+  # Выпуск только из main. Уже выпущенная версия не заменяется.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CERT_SHA256: e6bdb2282a588a1355d8584bb4fb5ad87f5cd1d40861bf05744ca5828ec1b443
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: dist
+      - name: Выпуск
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^ *versionName = "\([0-9.]*\)".*/\1/p' app/build.gradle.kts)
+          test -n "$version" || { echo "::error::Не найден versionName"; exit 1; }
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "::notice::Версия $version уже выпущена, её APK не изменён. Для нового выпуска увеличьте versionCode и versionName."
+            exit 0
+          fi
+          apk="dist/Premium-News-$version.apk"
+          mv dist/*.apk "$apk"
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          certs=$("$signer" verify --print-certs "$apk")
+          grep -q "$CERT_SHA256" <<< "$certs" || { echo "::error::APK подписан не тем ключом, выпуск не создан"; exit 1; }
+          gh release create "v$version" "$apk" --title "Premium News $version" --notes-file RELEASE.md --target "$GITHUB_SHA"

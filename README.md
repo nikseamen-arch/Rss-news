@@ -30,7 +30,7 @@
 
 ## Установка
 
-Нужен Android 15 или новее. Готовые версии появятся на странице [Releases](https://github.com/nikseamen-arch/Rss-news/releases), пока их там нет.
+Нужен Android 15 или новее. Скачайте APK со страницы [Releases](https://github.com/nikseamen-arch/Rss-news/releases) и откройте его.
 
 Нашли ошибку? Напишите в [Issues](https://github.com/nikseamen-arch/Rss-news/issues).
 
