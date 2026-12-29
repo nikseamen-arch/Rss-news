@@ -30,7 +30,7 @@
 
 ## Установка
 
-Нужен Android 15 или новее. Скачайте APK со страницы [Releases](https://github.com/nikseamen-arch/Rss-news/releases) и откройте его.
+Нужен Android 12 или новее. Скачайте APK со страницы [Releases](https://github.com/nikseamen-arch/Rss-news/releases) и откройте его.
 
 Нашли ошибку? Напишите в [Issues](https://github.com/nikseamen-arch/Rss-news/issues).
 
@@ -46,4 +46,4 @@ APK окажется в `app/build/outputs/apk/debug`. Устройство пр
 
 ---
 
-**Premium News** is an RSS reader for Android 15+ built to save data: a daily traffic limit, offline reading, five widgets and a two-pane layout for the Galaxy Fold. Optional AI summaries run through your own Cloudflare account. No ads, no analytics. The interface is in Russian.
+**Premium News** is an RSS reader for Android 12+ built to save data: a daily traffic limit, offline reading, five widgets and a two-pane layout for the Galaxy Fold. Optional AI summaries run through your own Cloudflare account. No ads, no analytics. The interface is in Russian.

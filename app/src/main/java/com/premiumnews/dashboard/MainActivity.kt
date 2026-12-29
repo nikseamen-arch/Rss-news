@@ -87,6 +87,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.premiumnews.dashboard.data.AppSettings
+import com.premiumnews.dashboard.domain.readUpTo
 import com.premiumnews.dashboard.data.LAUNCHER_SEEN
 import com.premiumnews.dashboard.feed.LauncherDigest
 import com.premiumnews.dashboard.data.Backup
@@ -159,7 +160,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val feeds = withContext(Dispatchers.IO) {
                     val stream = contentResolver.openInputStream(uri) ?: error("Файл недоступен")
-                    val bytes = stream.use { it.readNBytes(2 * 1024 * 1024 + 1) }
+                    val bytes = stream.use { it.readUpTo(2 * 1024 * 1024 + 1) }
                     if (bytes.size > 2 * 1024 * 1024) throw FeedFailure("OPML слишком большой")
                     Opml.parse(bytes.toString(Charsets.UTF_8))
                 }
@@ -192,7 +193,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val raw = withContext(Dispatchers.IO) {
                     val stream = contentResolver.openInputStream(uri) ?: error("Файл недоступен")
-                    val bytes = stream.use { it.readNBytes(Backup.MAX_BYTES + 1) }
+                    val bytes = stream.use { it.readUpTo(Backup.MAX_BYTES + 1) }
                     if (bytes.size > Backup.MAX_BYTES) throw FeedFailure("Файл слишком большой")
                     bytes.toString(Charsets.UTF_8)
                 }

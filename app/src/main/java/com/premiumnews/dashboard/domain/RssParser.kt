@@ -47,7 +47,7 @@ class RssParser(private val client: okhttp3.OkHttpClient = SafeNetwork.client) {
     fun parse(source: RssSource, input: InputStream, mode: ImageTraffic = ImageTraffic.NORMAL, depth:Int = 0): List<NewsItem> {
         val parser = Xml.create()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-        val bytes = input.readNBytes(4 * 1024 * 1024 + 1)
+        val bytes = input.readUpTo(4 * 1024 * 1024 + 1)
         if (bytes.size > 4 * 1024 * 1024) throw FeedFailure("RSS слишком большой")
         if (bytes.toString(Charsets.ISO_8859_1).replace("\u0000", "").contains("<!DOCTYPE", true)) throw FeedFailure("Небезопасный XML")
         parser.setInput(bytes.inputStream(), null)
