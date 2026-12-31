@@ -1071,6 +1071,11 @@ private fun SettingsScreen(
             Text(when(status){1->"Доступен";-1->"Ошибка подключения";else->when{a.aiEndpoint.isBlank()->"Не настроен";a.localOnly->"Офлайн";Budget.left()==0L->"Лимит исчерпан";else->"Нет свежей проверки"}},color=lamp,style=PremiumTheme.type.caption)
             Hint(when{status<0->"Новости загружаются напрямую, без AI"; !a.aiEnabled->"AI-резюме выключены";status==1->"AI-резюме включены";else->"Статус обновится при следующем запросе"})
             SwitchRow("Создавать резюме",a.aiEnabled){if(it && (a.token.isBlank()||a.aiEndpoint.isBlank()))dialog="Прокси Cloudflare" else onSettings(a.copy(aiEnabled=it))}
+            // У своего Worker модель задаётся на сервере.
+            if(Cloud.gateway(a.aiEndpoint)){
+                Choice("Модель",Cloud.modelName(a.aiModel)){dialog="Модель"}
+                Hint("Чем экономнее модель, тем больше новостей в день.")
+            }
             if(a.aiEnabled){
                 SwitchRow("Расширенное резюме",a.aiLong){onSettings(a.copy(aiLong=it))}
                 Seg(listOf("Русский","English"),if(a.aiLanguage=="ru")0 else 1){onSettings(a.copy(aiLanguage=if(it==0)"ru" else "en"))}
@@ -1096,6 +1101,7 @@ private fun SettingsScreen(
         }
     }}
     if(dialog=="Worker для лаунчера") LauncherWorkerDialog(a,onSettings){dialog=""}
+    else if(dialog=="Модель") ModelDialog(a,{next->onSettings(next);if(!ProxyState.same(a,next))ProxyState.reset(proxyPrefs)}){dialog=""}
     else if(dialog.isNotEmpty()){
         var entry by remember(dialog){mutableStateOf(when(dialog){"Лимит в сутки"->a.dailyMb.toString();"Фильтр уведомлений"->a.keywords;else->a.aiEndpoint})}
         var header by remember(dialog){mutableStateOf(a.extraName)}
@@ -1143,8 +1149,7 @@ private fun SettingsScreen(
                         Hint(if(gw)"AI Gateway · /chat/completions добавится автоматически. Проверка вызывает модель. Полные статьи открываются напрямую по запросу." else "Worker · личный сервер для извлечения статей и резюме.")
                         OutlinedTextField(value=secret,onValueChange={secret=it.trim();msg=""},label={Text(if(rest)"API Token Cloudflare" else if(gw)"Токен провайдера" else "Личный токен Worker")},singleLine=true,visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
                         if(gw){
-                            val llama=if(rest)Cloud.modelDefault.removePrefix("workers-ai/") else Cloud.modelDefault
-                            Seg(listOf("Llama 3.3","GPT-4.1","Своя"),when(model){llama->0;"openai/gpt-4.1"->1;else->2}){model=when(it){0->llama;1->"openai/gpt-4.1";else->""};msg=""}
+                            Seg(Cloud.models.map{it.name}+"Своя",Cloud.modelIndex(model).let{if(it<0)Cloud.models.size else it}){i->model=Cloud.models.getOrNull(i)?.let{Cloud.modelFor(entry,it.id)}.orEmpty();msg=""}
                             WordField("Модель AI",model){model=it.trim();msg=""}
                             Hint("Проверка вызывает модель и расходует квоту. GPT-4.1 может потребовать оплаты.")
                         }
@@ -1206,6 +1211,30 @@ private fun SettingsScreen(
             };dialog=""
         }){Text(if(dialog=="Очистить кэш")"Удалить" else "Сохранить")}},dismissButton={TextButton(onClick={dialog=""}){Text("Отмена")}})
     }
+}
+@Composable private fun ModelDialog(a:AppSettings,save:(AppSettings)->Unit,close:()->Unit){
+    val c=PremiumTheme.colors
+    val own=Cloud.models.size
+    var pick by remember{mutableStateOf(Cloud.modelIndex(a.aiModel).let{if(it<0)own else it})}
+    var name by remember{mutableStateOf(if(pick==own)a.aiModel else "")}
+    val model=Cloud.modelFor(a.aiEndpoint,if(pick==own)name else Cloud.models[pick].id)
+    AlertDialog(onDismissRequest=close,title={Text("Модель")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())){
+            (Cloud.models.map{it.name to it.note}+("Своя модель" to "ввести название вручную")).forEachIndexed{i,(title,note)->
+                Row(Modifier.fillMaxWidth().selectable(i==pick,role=androidx.compose.ui.semantics.Role.RadioButton,onClick={pick=i}).padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Text(title,color=c.text,style=PremiumTheme.type.body)
+                        Text(note,color=c.muted,style=PremiumTheme.type.caption)
+                    }
+                    androidx.compose.material3.RadioButton(selected=i==pick,onClick=null)
+                }
+            }
+            if(pick==own) WordField("Название модели",name){name=it.trim()}
+            if(model.isNotBlank() && !Cloud.modelReady(a.aiEndpoint,model,a.extraName)) Hint("Для этой модели укажите заголовок cf-aig-gateway-id в «Прокси Cloudflare».")
+            Hint("Готовые резюме не меняются, новая модель работает для следующих новостей.")
+        }
+    },confirmButton={TextButton(enabled=Cloud.modelReady(a.aiEndpoint,model,a.extraName),onClick={save(a.copy(aiModel=model));close()}){Text("Сохранить")}},
+    dismissButton={TextButton(onClick=close){Text("Отмена")}})
 }
 @Composable private fun LauncherWorkerDialog(a:AppSettings,onSettings:(AppSettings)->Unit,close:()->Unit){
     var url by remember{mutableStateOf(a.launcherUrl)}

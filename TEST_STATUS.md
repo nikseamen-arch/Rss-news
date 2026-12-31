@@ -1,3 +1,7 @@
+# 1.13.0
+
+Настоящий Cloudflare (REST): Gemma 4 без правки вернула пустой ответ, с `enable_thinking=false` – резюме. JUnit и подписанный release – на GitHub. Не проверялось: телефон, адрес `/compat`.
+
 # 1.12.1
 
 GitHub: JUnit и подписанный release; Worker в Miniflare на тестовых страницах и на живых лентах (по 8 статей: РИА, Lenta, Интерфакс, Коммерсантъ, Ведомости, РГ, Прайм, iXBT, Habr, 4PDA — все отданы). Модель Cloudflare и телефон не проверялись.
