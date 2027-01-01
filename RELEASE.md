@@ -1,6 +1,10 @@
 **Premium News** — читалка новостей для Android, которая бережёт трафик. Собирает ленты RSS с выбранных вами сайтов, показывает их в программе и виджетах, сохраняет статьи для чтения без сети.
 
-Это первый открытый выпуск, возможны ошибки.
+### Что нового в 1.13.1
+
+- Программа ставится на Android 12 и новее. Раньше нужен был Android 15.
+- Модель для резюме выбирается в Настройки → AI-резюме → «Модель»: экономная Gemma 4, Llama 3.3, GPT-4.1 или своя. После обновления остаётся прежняя.
+- Смена модели не останавливает подготовку резюме, ошибки подключения видны сразу.
 
 ### Что внутри
 
@@ -13,8 +17,8 @@
 
 ### Установка
 
-Скачайте APK ниже, в разделе Assets, и откройте его. Android может попросить разрешить установку из этого источника. Нужен Android 15 или новее. Рекламы и аналитики нет, интерфейс на русском.
+Скачайте APK ниже, в разделе Assets, и откройте его. Android может попросить разрешить установку из этого источника. Нужен Android 12 или новее. Рекламы и аналитики нет, интерфейс на русском.
 
 ---
 
-**Premium News** is an RSS reader for Android 15+ built to save data: a daily traffic limit, offline reading, five widgets and a two-pane layout for the Galaxy Fold. First public release, expect bugs. No ads, no analytics. The interface is in Russian.
+**Premium News** is an RSS reader for Android 12+ built to save data: a daily traffic limit, offline reading, five widgets and a two-pane layout for the Galaxy Fold. New in 1.13.1: runs on Android 12 and newer, and you can choose the AI model for summaries. No ads, no analytics. The interface is in Russian.

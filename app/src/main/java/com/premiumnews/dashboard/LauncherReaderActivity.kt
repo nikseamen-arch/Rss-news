@@ -1,6 +1,7 @@
 package com.premiumnews.dashboard
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -42,8 +43,10 @@ class LauncherReaderActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else noTransition()
         Budget.init(this)
         read(intent)
         val repository = NewsRepository(this)
@@ -93,6 +96,15 @@ class LauncherReaderActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun finish() {
+        super.finish()
+        if (Build.VERSION.SDK_INT < 34) noTransition()
+    }
+
+    /** До Android 14 анимация отключается отдельно при открытии и при закрытии. */
+    @Suppress("DEPRECATION")
+    private fun noTransition() = overridePendingTransition(0, 0)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

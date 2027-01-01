@@ -87,6 +87,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.premiumnews.dashboard.data.AppSettings
+import com.premiumnews.dashboard.domain.readUpTo
 import com.premiumnews.dashboard.data.LAUNCHER_SEEN
 import com.premiumnews.dashboard.feed.LauncherDigest
 import com.premiumnews.dashboard.data.Backup
@@ -159,7 +160,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val feeds = withContext(Dispatchers.IO) {
                     val stream = contentResolver.openInputStream(uri) ?: error("Файл недоступен")
-                    val bytes = stream.use { it.readNBytes(2 * 1024 * 1024 + 1) }
+                    val bytes = stream.use { it.readUpTo(2 * 1024 * 1024 + 1) }
                     if (bytes.size > 2 * 1024 * 1024) throw FeedFailure("OPML слишком большой")
                     Opml.parse(bytes.toString(Charsets.UTF_8))
                 }
@@ -192,7 +193,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val raw = withContext(Dispatchers.IO) {
                     val stream = contentResolver.openInputStream(uri) ?: error("Файл недоступен")
-                    val bytes = stream.use { it.readNBytes(Backup.MAX_BYTES + 1) }
+                    val bytes = stream.use { it.readUpTo(Backup.MAX_BYTES + 1) }
                     if (bytes.size > Backup.MAX_BYTES) throw FeedFailure("Файл слишком большой")
                     bytes.toString(Charsets.UTF_8)
                 }
@@ -246,7 +247,7 @@ class MainActivity : ComponentActivity() {
                         val reschedule = next.refreshMinutes != settings.refreshMinutes || next.wifiOnly != settings.wifiOnly
                         val changed = next.localOnly!=settings.localOnly || next.aiEndpoint!=settings.aiEndpoint || next.token!=settings.token || next.depth != settings.depth || next.fullWifi != settings.fullWifi || next.offline != settings.offline || next.wifiOnly != settings.wifiOnly
                         val clearArticles = settings.offline && !next.offline
-                        val startAi=next.aiEnabled && !settings.aiEnabled
+                        val startAi=next.aiEnabled && (!settings.aiEnabled || next.aiModel!=settings.aiModel)
                         val photoChanged=next.imageTraffic!=settings.imageTraffic || next.feedPhotos!=settings.feedPhotos || next.wifiOnly!=settings.wifiOnly || next.localOnly!=settings.localOnly
                         val worker = next.launcherUrl != settings.launcherUrl || next.launcherToken != settings.launcherToken
                         settings = next
@@ -1101,7 +1102,7 @@ private fun SettingsScreen(
         }
     }}
     if(dialog=="Worker для лаунчера") LauncherWorkerDialog(a,onSettings){dialog=""}
-    else if(dialog=="Модель") ModelDialog(a,{next->onSettings(next);if(!ProxyState.same(a,next))ProxyState.reset(proxyPrefs)}){dialog=""}
+    else if(dialog=="Модель") ModelDialog(a,{next->if(!ProxyState.same(a,next))ProxyState.reset(proxyPrefs);onSettings(next)}){dialog=""}
     else if(dialog.isNotEmpty()){
         var entry by remember(dialog){mutableStateOf(when(dialog){"Лимит в сутки"->a.dailyMb.toString();"Фильтр уведомлений"->a.keywords;else->a.aiEndpoint})}
         var header by remember(dialog){mutableStateOf(a.extraName)}
@@ -1135,7 +1136,7 @@ private fun SettingsScreen(
                             if((choice==1)!=gw){
                                 entry=if(choice==1)"https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1/chat/completions" else ""
                                 secret="";header="";headerValue="";msg="";clearing=false
-                                if(choice==1){header=Cloud.idHeader;headerValue="news-proxy";model=Cloud.modelDefault.removePrefix("workers-ai/")}
+                                if(choice==1){header=Cloud.idHeader;headerValue="news-proxy";model=Cloud.modelFor(entry,model.ifBlank{Cloud.modelDefault})}
                             }
                         }
                         if(rest) Hint("REST API · замените ACCOUNT_ID своим ID. При смене адреса токен очищается.")
@@ -1151,6 +1152,7 @@ private fun SettingsScreen(
                         if(gw){
                             Seg(Cloud.models.map{it.name}+"Своя",Cloud.modelIndex(model).let{if(it<0)Cloud.models.size else it}){i->model=Cloud.models.getOrNull(i)?.let{Cloud.modelFor(entry,it.id)}.orEmpty();msg=""}
                             WordField("Модель AI",model){model=it.trim();msg=""}
+                            if(model.isNotBlank() && !Cloud.modelNamed(model)) Hint("Введите название модели целиком, без пробелов.")
                             Hint("Проверка вызывает модель и расходует квоту. GPT-4.1 может потребовать оплаты.")
                         }
                         Hint("Authorization: Bearer добавляется автоматически. Дополнительный заголовок заполняйте, если его требует сервер.")
@@ -1195,7 +1197,7 @@ private fun SettingsScreen(
             }
         },confirmButton={if(opts.isEmpty())TextButton(enabled=when(dialog){
             "Лимит в сутки"->(entry.toIntOrNull()?:0) in 1..10000
-            "Прокси Cloudflare"->!busy && !clearing && secret.isNotBlank() && (!Cloud.rest(entry)||!model.removePrefix("workers-ai/").startsWith("@cf/")||header.equals(Cloud.idHeader,true)) && Cloud.validHeader(header,headerValue) && runCatching{Cloud.target(entry)}.isSuccess && (!Cloud.gateway(entry)||model.isNotBlank())
+            "Прокси Cloudflare"->!busy && !clearing && secret.isNotBlank() && (!Cloud.rest(entry)||!model.removePrefix("workers-ai/").startsWith("@cf/")||header.equals(Cloud.idHeader,true)) && Cloud.validHeader(header,headerValue) && runCatching{Cloud.target(entry)}.isSuccess && (!Cloud.gateway(entry)||Cloud.modelNamed(model))
             else->true
         },onClick={
             when(dialog){
@@ -1230,7 +1232,8 @@ private fun SettingsScreen(
                 }
             }
             if(pick==own) WordField("Название модели",name){name=it.trim()}
-            if(model.isNotBlank() && !Cloud.modelReady(a.aiEndpoint,model,a.extraName)) Hint("Для этой модели укажите заголовок cf-aig-gateway-id в «Прокси Cloudflare».")
+            if(model.isNotBlank() && !Cloud.modelNamed(model)) Hint("Введите название модели целиком, без пробелов.")
+            else if(model.isNotBlank() && !Cloud.modelReady(a.aiEndpoint,model,a.extraName)) Hint("Для этой модели укажите заголовок cf-aig-gateway-id в «Прокси Cloudflare».")
             Hint("Готовые резюме не меняются, новая модель работает для следующих новостей.")
         }
     },confirmButton={TextButton(enabled=Cloud.modelReady(a.aiEndpoint,model,a.extraName),onClick={save(a.copy(aiModel=model));close()}){Text("Сохранить")}},

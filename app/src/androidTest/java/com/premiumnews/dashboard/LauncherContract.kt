@@ -129,6 +129,21 @@ class LauncherContract {
         }
     }
 
+    @Test fun notificationIsShown() = runBlocking {
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            ins.uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
+        val item = story(3)
+        assertTrue(com.premiumnews.dashboard.worker.NewsNotification.show(ctx, item, prefs))
+        delay(1500)
+        assertTrue(com.premiumnews.dashboard.worker.NewsNotification.visible(ctx, item.id))
+        ctx.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+    }
+
+    @Test fun rssIsParsedOnDevice() {
+        val xml = "<rss><channel><item><title>Заголовок</title><link>https://example.org/a</link><description>Текст</description></item></channel></rss>"
+        assertEquals("Заголовок", com.premiumnews.dashboard.domain.RssParser().parse(on, xml).single().title)
+    }
+
     @Test fun storedArticleDoesNotWaitForSlowSite() = runBlocking {
         val slow = story(1).copy(link = "https://10.255.255.1/slow")
         val ready = story(2)

@@ -14,7 +14,8 @@ import com.premiumnews.dashboard.R
 import kotlin.math.roundToInt
 
 internal fun Bundle.sizesForFeed() = feedSizes(
-    getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+    (if (android.os.Build.VERSION.SDK_INT >= 33) getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+    else @Suppress("DEPRECATION") getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES))
         .orEmpty().map { FeedSize(it.width, it.height) },
     getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH),
     getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT), getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)

@@ -16,11 +16,11 @@ Android RSS-ридер и четыре виджета для Samsung One UI / AM
 
 | Параметр | Значение |
 |---|---|
-| Версия | 1.12.2 |
-| versionCode | 28 |
+| Версия | 1.13.1 |
+| versionCode | 31 |
 | applicationId | com.premiumnews.reader |
 | namespace | com.premiumnews.dashboard |
-| minSdk / targetSdk / compileSdk | 35 / 35 / 35 (Android 15+) |
+| minSdk / targetSdk / compileSdk | 31 / 35 / 35 (Android 12+) |
 | Build Tools | 35.0.0 |
 | Gradle Wrapper | 8.9 |
 | Android Gradle Plugin | 8.7.3 |
@@ -124,4 +124,8 @@ Release в текущем Gradle-файле не имеет signingConfig, по�
 
 1.12.0: `feed/LauncherDigest.kt` — пересказы для лаунчера (файлы `filesDir/launcher/<id>`: первая строка тип `ai|excerpt|short`, дальше текст). Настройки `launcher_url`, `launcher_token` (в копию не попадают), отдельно от `ai_endpoint`. В канале: `feed` → `state` и поля `digest`, `digestType`; `article` с включённым Worker отдаёт пересказ вместо текста и пустой `summary`; `text` — полный текст. Worker: `kind=digest` в cloudflare/worker.mjs, проверка .github/workflows/worker.yml.
 
-1.13.0: список моделей в `Cloud.models`, выбор в `ModelDialog` (MainActivity.kt), сохраняется в прежнем ключе `aiModel`. Для Gemma 4 отправляется `chat_template_kwargs.enable_thinking=false`; если адрес отвечает 400, один повтор без неё и до перезапуска она больше не отправляется.
+1.13.0: список моделей в `Cloud.models`, выбор в `ModelDialog` (MainActivity.kt), сохраняется в прежнем ключе `aiModel`. Для Gemma 4 отправляется `chat_template_kwargs.enable_thinking=false`.
+
+1.12.3: minSdk 31. Замены: `domain/ReadLimit.kt` вместо readNBytes, `overridePendingTransition` до Android 14 в `LauncherReaderActivity`. Сборка запускает lint NewApi, эмулятор — Android 12, 12L, 13, 14 и 15.
+
+1.13.1: слиты `ai-model` и `android12`. `AiSummaryWorker` перед каждым запросом сверяет настройки подключения; если они сменились, сохраняет готовое резюме и один раз ставит в очередь новое задание.

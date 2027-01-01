@@ -59,9 +59,9 @@ class CloudTest {
         assertFalse(j.has("kind"))
         assertEquals("OK",Cloud.parse("""{"result":{"choices":[{"message":{"content":"OK"}}]}}""",true))
     }
-    private fun sent(url:String,model:String,plain:Boolean=true):JSONObject {
+    private fun sent(url:String,model:String):JSONObject {
         val b=Buffer()
-        Cloud.request(url,"test","summary",header=Cloud.idHeader,value="news-proxy",model=model,article="Тест",plain=plain).body!!.writeTo(b)
+        Cloud.request(url,"test","summary",header=Cloud.idHeader,value="news-proxy",model=model,article="Тест").body!!.writeTo(b)
         return JSONObject(b.readUtf8())
     }
     @Test fun gemmaDoesNotThink(){
@@ -69,7 +69,7 @@ class CloudTest {
         assertEquals("@cf/google/gemma-4-26b-a4b-it",j.getString("model"))
         assertFalse(j.getJSONObject("chat_template_kwargs").getBoolean("enable_thinking"))
         assertEquals(Cloud.gemma,sent(endpoint,"@cf/google/gemma-4-26b-a4b-it").getString("model"))
-        assertFalse(sent(rest,Cloud.gemma,false).has("chat_template_kwargs"))
+        assertFalse(sent(endpoint,"google/gemma-4").has("chat_template_kwargs"))
         assertFalse(sent(rest,Cloud.modelDefault).has("chat_template_kwargs"))
         assertTrue(runCatching{Cloud.parse("""{"choices":[{"message":{"content":null}}]}""",true)}.isFailure)
     }
@@ -84,6 +84,7 @@ class CloudTest {
         assertTrue(Cloud.modelReady(rest,"openai/gpt-4.1",""))
         assertFalse(Cloud.modelReady(rest,"",Cloud.idHeader))
         assertFalse(Cloud.modelReady(rest,"две модели",Cloud.idHeader))
+        for(m in listOf("workers-ai/","workers-ai/@cf/"," ","openai/")) assertFalse(Cloud.modelReady(endpoint,m,""))
     }
     @Test fun restErrors(){
         val text=Cloud.details("""{"errors":[{"code":10000,"message":"invalid privateToken"}]}""","Bearer privateToken","")

@@ -1,6 +1,15 @@
+# 1.13.1
+
+GitHub: JUnit, lint NewApi, подписанный release; эмуляторы Android 12, 12L, 13, 14 и 15. На телефоне до выпуска не проверялось, адрес `/compat` тоже.
+
 # 1.13.0
 
 Настоящий Cloudflare (REST): Gemma 4 без правки вернула пустой ответ, с `enable_thinking=false` – резюме. JUnit и подписанный release – на GitHub. Не проверялось: телефон, адрес `/compat`.
+
+# 1.12.3
+
+GitHub: JUnit, lint NewApi, подписанный release; эмуляторы Android 12, 13 и 15 (экраны, пять виджетов, уведомление, `LauncherContract`, окно статьи).
+Не проверялось: телефон, One UI, Android 12L и 14, сам My-launcher вместе с этой сборкой, снимки экранов глазами. Версия не выпущена, ветка `android12`.
 
 # 1.12.1
 
